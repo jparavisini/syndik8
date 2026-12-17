@@ -2,7 +2,7 @@
 
 Open-source headless email newsletter and blog syndication plumbing for personal sites, built for Cloudflare Workers + D1.
 
-`syndik8` replaces hosted newsletter infrastructure (Buttondown-style unstyled forms, double opt-in, RFC 8058 one-click unsubscribe, bounce/complaint suppression, and RSS/Markdown-to-email delivery) with a zero-framework, zero-runtime-dependency Worker package and thin operator CLI.
+`syndik8` replaces hosted newsletter infrastructure (unstyled HTML forms, double opt-in, RFC 8058 one-click unsubscribe, bounce/complaint suppression, and RSS/Markdown-to-email delivery) with a zero-framework, zero-runtime-dependency Worker package and thin operator CLI.
 
 ## Features
 

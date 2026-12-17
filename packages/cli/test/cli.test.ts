@@ -99,7 +99,7 @@ describe('csv parser & writer (RFC 4180)', () => {
   it('maps subscriber CSV columns, tags formats, metadata JSON + extra columns, and defaults', () => {
     const csv = [
       'email,status,tags,metadata,source,created_at,first_name,company',
-      'ADA@EXAMPLE.COM,,"engineering; writing","{""role"":""founder""}",buttondown,2025-05-01T12:00:00.000Z,Ada,Analytical Engines',
+      'ADA@EXAMPLE.COM,,"engineering; writing","{""role"":""founder""}",csv-import,2025-05-01T12:00:00.000Z,Ada,Analytical Engines',
       'bounced@example.com,bounced,"[""news"", ""news"", ""alerts""]",,,,Bob,',
       'unsub@example.com,unsubscribed,"a, b",,,,',
       ',,,,,,,',
@@ -113,7 +113,7 @@ describe('csv parser & writer (RFC 4180)', () => {
         status: 'active',
         tags: ['engineering', 'writing'],
         metadata: { role: 'founder', first_name: 'Ada', company: 'Analytical Engines' },
-        source: 'buttondown',
+        source: 'csv-import',
         createdAt: '2025-05-01T12:00:00.000Z',
       },
       {

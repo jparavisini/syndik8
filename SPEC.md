@@ -2,7 +2,7 @@
 
 > Open-source headless email newsletter and blog syndication plumbing for personal sites.
 
-`syndik8` replaces the core infrastructure of Buttondown — unstyled HTML subscription forms, double opt-in, RFC 8058 one-click unsubscribe, bounce/complaint suppression, custom-domain sending, and RSS/Markdown-to-email post delivery — as a zero-framework, self-hosted Cloudflare Worker + D1 package.
+`syndik8` provides self-hosted newsletter plumbing — unstyled HTML subscription forms, double opt-in, RFC 8058 one-click unsubscribe, bounce/complaint suppression, custom-domain sending, and RSS/Markdown-to-email post delivery — as a zero-framework Cloudflare Worker + D1 package.
 
 First production consumer: **joeparavisini.com** (Astro 7 on Cloudflare Workers Static Assets, RSS feed at `/writing/rss.xml`).
 

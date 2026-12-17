@@ -355,7 +355,7 @@ describe('Admin API — Subscribers', () => {
             status: 'active',
             tags: ['writing', 'eng'],
             metadata: { first_name: 'Alice', note: 'hello, "world"' },
-            source: 'buttondown',
+            source: 'csv-import',
             createdAt: '2025-01-15T00:00:00.000Z',
           },
           {

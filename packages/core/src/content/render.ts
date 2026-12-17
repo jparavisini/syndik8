@@ -381,8 +381,8 @@ function safeHttpUrl(url?: string): string | undefined {
 }
 
 /**
- * Minimal, typography-first personal-letter HTML email shell inspired by Buttondown's
- * understated layout. Works cleanly across Apple Mail, Gmail, Fastmail, and Outlook.
+ * Minimal, typography-first personal-letter HTML email shell with an understated
+ * layout. Works cleanly across Apple Mail, Gmail, Fastmail, and Outlook.
  */
 export function defaultEmailShell(ctx: EmailShellContext): string {
   const accent = sanitizeAccentColor(ctx.accentColor);
