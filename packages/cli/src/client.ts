@@ -1,9 +1,4 @@
-export type SubscriberStatus =
-  | 'pending'
-  | 'active'
-  | 'unsubscribed'
-  | 'bounced'
-  | 'complained';
+export type SubscriberStatus = 'pending' | 'active' | 'unsubscribed' | 'bounced' | 'complained';
 
 export interface Subscriber {
   id: string;
@@ -84,13 +79,7 @@ export interface ImportSubscribersResponse {
   errors?: Array<{ email: string; error: string }>;
 }
 
-export type SendStatus =
-  | 'draft'
-  | 'scheduled'
-  | 'sending'
-  | 'sent'
-  | 'canceled'
-  | 'failed';
+export type SendStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'canceled' | 'failed';
 
 export type SendSourceType = 'rss' | 'manual';
 export type RenderMode = 'full' | 'excerpt';
@@ -274,7 +263,10 @@ export class Syndik8Client {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
-  private async send(path: string, init: RequestInit = {}): Promise<{ response: Response; text: string }> {
+  private async send(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<{ response: Response; text: string }> {
     const headers = new Headers(init.headers);
     if (this.apiKey) {
       headers.set('authorization', `Bearer ${this.apiKey}`);

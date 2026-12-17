@@ -251,9 +251,20 @@ function isNormalizedSafeUrl(normalized: string): boolean {
  * unknown schemes — even when obfuscated with semicolon-less numeric entities, `&colon;`,
  * control characters, or whitespace.
  */
+function stripControlChars(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code > 0x1f && code !== 0x7f) {
+      out += input.charAt(i);
+    }
+  }
+  return out;
+}
+
 export function isSafeEmailUrl(rawUrl: string): boolean {
   const decoded = decodeSecurityEntities(rawUrl);
-  const normalized = decoded.replace(/[\u0000-\u001f\u007f\s]+/g, '').toLowerCase();
+  const normalized = stripControlChars(decoded).replace(/\s+/g, '').toLowerCase();
   if (!isNormalizedSafeUrl(normalized)) {
     return false;
   }
@@ -261,10 +272,10 @@ export function isSafeEmailUrl(rawUrl: string): boolean {
   // Also guard against quirk-mode 2-digit hex / decimal colon entities immediately followed
   // by hex/digit characters (e.g. `javascript&#x3aalert(1)` where `a` is a hex digit).
   if (/&#(?:x0*3a|0*58)/i.test(rawUrl)) {
-    const colonForced = decodeSecurityEntities(
-      rawUrl.replace(/&#(?:x0*3a|0*58);?/gi, ':'),
+    const colonForced = stripControlChars(
+      decodeSecurityEntities(rawUrl.replace(/&#(?:x0*3a|0*58);?/gi, ':')),
     )
-      .replace(/[\u0000-\u001f\u007f\s]+/g, '')
+      .replace(/\s+/g, '')
       .toLowerCase();
     if (!isNormalizedSafeUrl(colonForced)) {
       return false;
@@ -317,7 +328,7 @@ const STRIP_SELF_TAGS = [
 
 function sanitizeInlineStyle(styleValue: string): string {
   const decoded = decodeSecurityEntities(styleValue);
-  const compact = decoded.replace(/[\u0000-\u001f\u007f]+/g, '');
+  const compact = stripControlChars(decoded);
   if (
     /expression\s*\(/i.test(compact) ||
     /behavior\s*:/i.test(compact) ||
@@ -337,11 +348,9 @@ function sanitizeTagAttributes(tagName: string, attrsRaw: string, selfClosing: b
   }
 
   const kept: string[] = [];
-  const attrRegex =
-    /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const attrRegex = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
-  let match: RegExpExecArray | null;
-  while ((match = attrRegex.exec(attrsRaw)) !== null) {
+  for (let match = attrRegex.exec(attrsRaw); match !== null; match = attrRegex.exec(attrsRaw)) {
     const attrName = match[1] ?? '';
     const lowerName = attrName.toLowerCase();
 
@@ -427,10 +436,7 @@ export function sanitizeEmailHtml(html: string): string {
       'gi',
     );
     current = current.replace(unclosedRegex, '');
-    const strayRegex = new RegExp(
-      `<\\/?${tag}(?=[\\s/>])(?:"[^"]*"|'[^']*'|[^<>"'])*\\/?>`,
-      'gi',
-    );
+    const strayRegex = new RegExp(`<\\/?${tag}(?=[\\s/>])(?:"[^"]*"|'[^']*'|[^<>"'])*\\/?>`, 'gi');
     current = current.replace(strayRegex, '');
   }
 
@@ -562,11 +568,15 @@ function parseMarkdownLinkOrImage(
   };
 }
 
-function renderInlineInner(text: string, placeholders: string[], alreadyProtected: boolean): string {
+function renderInlineInner(
+  text: string,
+  placeholders: string[],
+  alreadyProtected: boolean,
+): string {
   const stash = (html: string): string => {
     const idx = placeholders.length;
     placeholders.push(html);
-    return `\u0000PH${idx}\u0000`;
+    return `\uE000PH${idx}\uE000`;
   };
 
   let work = text;
@@ -641,7 +651,10 @@ function renderInlineInner(text: string, placeholders: string[], alreadyProtecte
   // 6. Emphasis & strikethrough
   // Bold + italic
   work = work.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
-  work = work.replace(/(?<![a-zA-Z0-9])___(.+?)___(?![a-zA-Z0-9])/g, '<strong><em>$1</em></strong>');
+  work = work.replace(
+    /(?<![a-zA-Z0-9])___(.+?)___(?![a-zA-Z0-9])/g,
+    '<strong><em>$1</em></strong>',
+  );
 
   // Bold
   work = work.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
@@ -663,8 +676,8 @@ function renderInlineInner(text: string, placeholders: string[], alreadyProtecte
 function renderInlineMarkdown(text: string): string {
   const placeholders: string[] = [];
   let restored = renderInlineInner(text, placeholders, false);
-  for (let pass = 0; pass < 5 && restored.includes('\u0000PH'); pass++) {
-    restored = restored.replace(/\u0000PH(\d+)\u0000/g, (_m, num: string) => {
+  for (let pass = 0; pass < 5 && restored.includes('\uE000PH'); pass++) {
+    restored = restored.replace(/\uE000PH(\d+)\uE000/g, (_m, num: string) => {
       return placeholders[Number.parseInt(num, 10)] ?? '';
     });
   }

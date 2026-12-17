@@ -2,14 +2,15 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Syndik8ApiError, Syndik8Client, type FetchLike, type SendRecord, type Subscriber } from '../src/client.js';
 import {
-  parseCsv,
-  parseSubscriberCsv,
-  serializeCsv,
-  serializeSubscriberCsv,
-} from '../src/csv.js';
+  type FetchLike,
+  type SendRecord,
+  type Subscriber,
+  Syndik8ApiError,
+  Syndik8Client,
+} from '../src/client.js';
 import { parseMarkdownFrontmatter } from '../src/commands/sends.js';
+import { parseCsv, parseSubscriberCsv, serializeCsv, serializeSubscriberCsv } from '../src/csv.js';
 import { runCli } from '../src/index.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -149,8 +150,8 @@ describe('csv parser & writer (RFC 4180)', () => {
 
     const { subscribers, errors } = parseSubscriberCsv(badCsv);
     expect(subscribers).toHaveLength(1);
-    expect(subscribers[0]!.email).toBe('good@example.com');
-    expect(subscribers[0]!.status).toBe('complained');
+    expect(subscribers[0]?.email).toBe('good@example.com');
+    expect(subscribers[0]?.status).toBe('complained');
     expect(errors.map((e) => e.row)).toEqual([2, 3, 4, 5]);
   });
 });
@@ -198,7 +199,11 @@ describe('Syndik8Client', () => {
         return jsonResponse({ ok: true, to: 'owner@example.com' });
       }
       if (url.endsWith('/api/sends/send_abc/approve')) {
-        return jsonResponse({ ok: true, send: { ...SAMPLE_SEND, status: 'sending' }, enqueued: 10 });
+        return jsonResponse({
+          ok: true,
+          send: { ...SAMPLE_SEND, status: 'sending' },
+          enqueued: 10,
+        });
       }
       if (url.endsWith('/api/sends/send_abc/cancel')) {
         return jsonResponse({ ok: true, send: { ...SAMPLE_SEND, status: 'canceled' } });
@@ -222,7 +227,10 @@ describe('Syndik8Client', () => {
         return jsonResponse({ ok: true, feedId: 'writing', seeded: 14 });
       }
       if (url.endsWith('/api/feeds/poll')) {
-        return jsonResponse({ ok: true, results: [{ feedId: 'writing', discovered: 1, queued: 1 }] });
+        return jsonResponse({
+          ok: true,
+          results: [{ feedId: 'writing', discovered: 1, queued: 1 }],
+        });
       }
       if (url.endsWith('/api/feeds')) {
         return jsonResponse({
@@ -240,7 +248,13 @@ describe('Syndik8Client', () => {
 
     expect(await client.health()).toEqual({ ok: true, service: 'syndik8' });
     expect(
-      await client.listSubscribers({ status: 'active', tag: 'eng', q: 'ada', limit: 25, offset: 5 }),
+      await client.listSubscribers({
+        status: 'active',
+        tag: 'eng',
+        q: 'ada',
+        limit: 25,
+        offset: 5,
+      }),
     ).toEqual({ subscribers: [SAMPLE_SUBSCRIBER], total: 1 });
     expect(
       await client.addSubscriber({
@@ -268,7 +282,9 @@ describe('Syndik8Client', () => {
     expect(await client.exportSubscribers('csv')).toBe('email,status\nada@example.com,active\n');
     expect(await client.exportSubscribers('json')).toEqual([SAMPLE_SUBSCRIBER]);
 
-    expect(await client.listSends({ status: 'draft', limit: 10 })).toEqual({ sends: [SAMPLE_SEND] });
+    expect(await client.listSends({ status: 'draft', limit: 10 })).toEqual({
+      sends: [SAMPLE_SEND],
+    });
     expect(
       await client.createSend({
         subject: 'Hello Newsletter',
@@ -299,13 +315,13 @@ describe('Syndik8Client', () => {
     });
 
     expect(calls).toHaveLength(18);
-    expect(calls[0]!.url).toBe('https://joeparavisini.com/newsletter/health');
-    expect(calls[1]!.url).toBe(
+    expect(calls[0]?.url).toBe('https://joeparavisini.com/newsletter/health');
+    expect(calls[1]?.url).toBe(
       'https://joeparavisini.com/newsletter/api/subscribers?status=active&tag=eng&q=ada&limit=25&offset=5',
     );
-    expect(calls[1]!.auth).toBe('Bearer secret-token');
-    expect(calls[3]!.url).toBe('https://joeparavisini.com/newsletter/api/subscribers/sub%2F1');
-    expect(calls[16]!.body).toBe(JSON.stringify({ feedId: 'writing' }));
+    expect(calls[1]?.auth).toBe('Bearer secret-token');
+    expect(calls[3]?.url).toBe('https://joeparavisini.com/newsletter/api/subscribers/sub%2F1');
+    expect(calls[16]?.body).toBe(JSON.stringify({ feedId: 'writing' }));
   });
 
   it('throws Syndik8ApiError on JSON and non-JSON error responses', async () => {
@@ -345,35 +361,38 @@ describe('CLI command dispatch', () => {
       JSON.stringify({ url: 'https://from-rc.example.com', apiKey: 'rc-key' }),
     );
 
-    const fetchImpl = vi.fn<FetchLike>(async () =>
-      jsonResponse({ ok: true, service: 'syndik8' }),
-    );
+    const fetchImpl = vi.fn<FetchLike>(async () => jsonResponse({ ok: true, service: 'syndik8' }));
 
     let out = '';
     let err = '';
     const code = await runCli(['health', '--json'], {
       cwd: dir,
       env: {},
-      stdout: (s) => (out += s),
-      stderr: (s) => (err += s),
+      stdout: (s) => {
+        out += s;
+      },
+      stderr: (s) => {
+        err += s;
+      },
       fetchImpl,
     });
 
     expect(code).toBe(0);
     expect(err).toBe('');
     expect(JSON.parse(out)).toEqual({ ok: true, service: 'syndik8' });
-    expect(fetchImpl).toHaveBeenCalledWith(
-      'https://from-rc.example.com/health',
-      expect.anything(),
-    );
+    expect(fetchImpl).toHaveBeenCalledWith('https://from-rc.example.com/health', expect.anything());
 
     // CLI --url overrides .syndik8rc and env
     out = '';
     const code2 = await runCli(['--url', 'https://flag.example.com', 'health'], {
       cwd: dir,
       env: { SYNDIK8_URL: 'https://env.example.com' },
-      stdout: (s) => (out += s),
-      stderr: (s) => (err += s),
+      stdout: (s) => {
+        out += s;
+      },
+      stderr: (s) => {
+        err += s;
+      },
       fetchImpl,
     });
     expect(code2).toBe(0);
@@ -406,15 +425,23 @@ describe('CLI command dispatch', () => {
     const dryCode = await runCli(['subscribers', 'import', 'subs.csv', '--dry-run', '--json'], {
       cwd: dir,
       env: {},
-      stdout: (s) => (out += s),
-      stderr: (s) => (err += s),
+      stdout: (s) => {
+        out += s;
+      },
+      stderr: (s) => {
+        err += s;
+      },
       fetchImpl,
     });
 
     expect(dryCode).toBe(0);
     expect(err).toBe('');
     expect(fetchImpl).not.toHaveBeenCalled();
-    const parsedDry = JSON.parse(out) as { dryRun: boolean; count: number; byStatus: Record<string, number> };
+    const parsedDry = JSON.parse(out) as {
+      dryRun: boolean;
+      count: number;
+      byStatus: Record<string, number>;
+    };
     expect(parsedDry.dryRun).toBe(true);
     expect(parsedDry.count).toBe(2);
     expect(parsedDry.byStatus).toEqual({ active: 1, unsubscribed: 1 });
@@ -426,15 +453,19 @@ describe('CLI command dispatch', () => {
       {
         cwd: dir,
         env: {},
-        stdout: (s) => (out += s),
-        stderr: (s) => (err += s),
+        stdout: (s) => {
+          out += s;
+        },
+        stderr: (s) => {
+          err += s;
+        },
         fetchImpl,
       },
     );
     expect(liveCode).toBe(0);
     expect(out).toContain('imported=2');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [, init] = fetchImpl.mock.calls[0]!;
+    const init = fetchImpl.mock.calls[0]?.[1];
     const body = JSON.parse(String(init?.body)) as { subscribers: Array<{ email: string }> };
     expect(body.subscribers.map((s) => s.email)).toEqual(['ada@example.com', 'gone@example.com']);
   });
@@ -486,11 +517,21 @@ describe('CLI command dispatch', () => {
           'cli-test',
           '--send-confirmation',
         ],
-        { cwd: dir, env: baseEnv, stdout: (s) => (out += s), stderr: (s) => (err += s), fetchImpl },
+        {
+          cwd: dir,
+          env: baseEnv,
+          stdout: (s) => {
+            out += s;
+          },
+          stderr: (s) => {
+            err += s;
+          },
+          fetchImpl,
+        },
       ),
     ).toBe(0);
     expect(err).toBe('');
-    expect(requests[0]!.body).toEqual({
+    expect(requests[0]?.body).toEqual({
       email: 'ada@example.com',
       status: 'pending',
       tags: ['engineering', 'writing'],
@@ -505,8 +546,12 @@ describe('CLI command dispatch', () => {
       await runCli(['subscribers', 'export', '--format', 'csv', '--out', 'exported.csv'], {
         cwd: dir,
         env: baseEnv,
-        stdout: (s) => (out += s),
-        stderr: (s) => (err += s),
+        stdout: (s) => {
+          out += s;
+        },
+        stderr: (s) => {
+          err += s;
+        },
         fetchImpl,
       }),
     ).toBe(0);
@@ -520,8 +565,12 @@ describe('CLI command dispatch', () => {
       await runCli(['subscribers', 'suppress', 'ADA@example.com', '--reason', 'complained'], {
         cwd: dir,
         env: baseEnv,
-        stdout: (s) => (out += s),
-        stderr: (s) => (err += s),
+        stdout: (s) => {
+          out += s;
+        },
+        stderr: (s) => {
+          err += s;
+        },
         fetchImpl,
       }),
     ).toBe(0);
@@ -602,8 +651,12 @@ describe('CLI command dispatch', () => {
       await runCli(['sends', 'create', 'post.md'], {
         cwd: dir,
         env,
-        stdout: (s) => (out += s),
-        stderr: (s) => (err += s),
+        stdout: (s) => {
+          out += s;
+        },
+        stderr: (s) => {
+          err += s;
+        },
         fetchImpl,
       }),
     ).toBe(0);
@@ -635,7 +688,15 @@ describe('CLI command dispatch', () => {
           '--render-mode',
           'full',
         ],
-        { cwd: dir, env, stdout: () => {}, stderr: (s) => (err += s), fetchImpl },
+        {
+          cwd: dir,
+          env,
+          stdout: () => {},
+          stderr: (s) => {
+            err += s;
+          },
+          fetchImpl,
+        },
       ),
     ).toBe(0);
     expect(bodies[1]).toEqual({
@@ -655,7 +716,9 @@ describe('CLI command dispatch', () => {
         cwd: dir,
         env,
         stdout: () => {},
-        stderr: (s) => (err += s),
+        stderr: (s) => {
+          err += s;
+        },
         fetchImpl,
       }),
     ).toBe(1);
@@ -667,7 +730,9 @@ describe('CLI command dispatch', () => {
       await runCli(['sends', 'test', 'send_abc', '--to', 'me@example.com'], {
         cwd: dir,
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),
@@ -679,7 +744,9 @@ describe('CLI command dispatch', () => {
       await runCli(['sends', 'approve', 'send_abc'], {
         cwd: dir,
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),
@@ -701,7 +768,9 @@ describe('CLI command dispatch', () => {
       await runCli(['sends', 'retry', 'send_abc'], {
         cwd: dir,
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),
@@ -713,7 +782,9 @@ describe('CLI command dispatch', () => {
       await runCli(['sends', 'status', 'send_abc'], {
         cwd: dir,
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),
@@ -753,7 +824,14 @@ describe('CLI command dispatch', () => {
     let out = '';
 
     expect(
-      await runCli(['feeds', 'list'], { env, stdout: (s) => (out += s), stderr: () => {}, fetchImpl }),
+      await runCli(['feeds', 'list'], {
+        env,
+        stdout: (s) => {
+          out += s;
+        },
+        stderr: () => {},
+        fetchImpl,
+      }),
     ).toBe(0);
     expect(out).toContain('writing');
 
@@ -761,7 +839,9 @@ describe('CLI command dispatch', () => {
     expect(
       await runCli(['feeds', 'seed', 'writing'], {
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),
@@ -772,7 +852,9 @@ describe('CLI command dispatch', () => {
     expect(
       await runCli(['feeds', 'poll', 'writing'], {
         env,
-        stdout: (s) => (out += s),
+        stdout: (s) => {
+          out += s;
+        },
         stderr: () => {},
         fetchImpl,
       }),

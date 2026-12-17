@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChannelAdapter, SyndicationItem } from '../src/channels/interface.js';
-import { defineConfig, type Syndik8Config, type Syndik8Env } from '../src/config.js';
+import { type Syndik8Config, type Syndik8Env, defineConfig } from '../src/config.js';
 import { TURNSTILE_SITEVERIFY_URL } from '../src/crypto.js';
 import { findByEmail } from '../src/db/queries.js';
-import { ResendTransport } from '../src/transports/resend.js';
 import type {
   EmailProvider,
   EmailTransport,
@@ -11,8 +10,10 @@ import type {
   ParsedWebhookResult,
   SendResult,
 } from '../src/transports/interface.js';
+import { ResendTransport } from '../src/transports/resend.js';
 import { createWorker } from '../src/worker.js';
-import { createTestD1, type TestD1Database } from './helpers/d1.js';
+import { requireDefined } from './helpers/assert.js';
+import { type TestD1Database, createTestD1 } from './helpers/d1.js';
 
 const BASE_URL = 'https://joeparavisini.com/newsletter';
 const ADMIN_API_KEY = 'e2e-admin-secret-key-999';
@@ -96,7 +97,9 @@ async function signSvixHeaders(
   };
 }
 
-function makeRssXml(items: Array<{ guid: string; title: string; link: string; html: string; category?: string }>): string {
+function makeRssXml(
+  items: Array<{ guid: string; title: string; link: string; html: string; category?: string }>,
+): string {
   const rendered = items
     .map(
       (item) => `
@@ -224,22 +227,26 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     db.close();
   });
 
-  it('serves /health under basePath, 404s outside basePath, and masks unexpected 500 errors', async () => {
+  function createTestWorker() {
     const worker = createWorker(config, {
       transport,
       fetchImpl: mockFetch,
       now: () => currentNow,
     });
+    return {
+      fetch: requireDefined(worker.fetch, 'worker.fetch').bind(worker),
+      scheduled: requireDefined(worker.scheduled, 'worker.scheduled').bind(worker),
+    };
+  }
 
-    const health = await worker.fetch!(
-      new Request(`${BASE_URL}/health`),
-      env,
-      MOCK_CTX,
-    );
+  it('serves /health under basePath, 404s outside basePath, and masks unexpected 500 errors', async () => {
+    const worker = createTestWorker();
+
+    const health = await worker.fetch(new Request(`${BASE_URL}/health`), env, MOCK_CTX);
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true, service: 'syndik8' });
 
-    const outside = await worker.fetch!(
+    const outside = await worker.fetch(
       new Request('https://joeparavisini.com/health'),
       env,
       MOCK_CTX,
@@ -248,7 +255,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
 
     // Unexpected DB error returns sanitized 500 without leaking secrets or stack
     const brokenEnv = { ...env, DB: null as unknown as D1Database };
-    const crashRes = await worker.fetch!(
+    const crashRes = await worker.fetch(
       new Request(`${BASE_URL}/api/subscribers`, {
         headers: { authorization: `Bearer ${ADMIN_API_KEY}` },
       }),
@@ -260,11 +267,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
   });
 
   it('runs full flow: subscribe -> confirm -> welcome -> RSS seed & draft -> owner approve -> POSSE + outbox -> RFC 8058 unsubscribe', async () => {
-    const worker = createWorker(config, {
-      transport,
-      fetchImpl: mockFetch,
-      now: () => currentNow,
-    });
+    const worker = createTestWorker();
 
     // 1. Public form subscribe with Turnstile + first_name + writing tag
     const subForm = new URLSearchParams({
@@ -275,7 +278,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
       website: '',
       'cf-turnstile-response': 'valid-turnstile-token',
     });
-    const subRes = await worker.fetch!(
+    const subRes = await worker.fetch(
       new Request(`${BASE_URL}/subscribe`, {
         method: 'POST',
         headers: {
@@ -289,27 +292,27 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     );
     expect(subRes.status).toBe(200);
     expect(transport.sent).toHaveLength(1);
-    const confirmEmail = transport.sent[0]!;
-    const confirmUrlMatch = /https:\/\/joeparavisini\.com\/newsletter\/confirm\?token=[^\s<>"]+/.exec(
-      confirmEmail.text,
+    const confirmEmail = requireDefined(transport.sent[0], 'confirmEmail');
+    const confirmUrlMatch = requireDefined(
+      /https:\/\/joeparavisini\.com\/newsletter\/confirm\?token=[^\s<>"]+/.exec(confirmEmail.text),
+      'confirmUrlMatch',
     );
-    expect(confirmUrlMatch).not.toBeNull();
 
     // 2. Confirm -> activates subscriber and sends welcome email with RFC 8058 headers
-    const confirmRes = await worker.fetch!(
-      new Request(confirmUrlMatch![0], { method: 'GET' }),
+    const confirmRes = await worker.fetch(
+      new Request(confirmUrlMatch[0], { method: 'GET' }),
       env,
       MOCK_CTX,
     );
     expect(confirmRes.status).toBe(200);
     expect((await findByEmail(db, 'ada@example.com'))?.status).toBe('active');
     expect(transport.sent).toHaveLength(2);
-    const welcomeEmail = transport.sent[1]!;
+    const welcomeEmail = requireDefined(transport.sent[1], 'welcomeEmail');
     expect(welcomeEmail.subject).toBe('Welcome, Ada!');
     expect(welcomeEmail.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
 
     // 3. First scheduled Cron tick seeds historical RSS post without creating sends or emailing
-    await worker.scheduled!(makeScheduledController(currentNow), env, MOCK_CTX);
+    await worker.scheduled(makeScheduledController(currentNow), env, MOCK_CTX);
     expect(transport.sent).toHaveLength(2); // No owner preview or subscriber emails
 
     // 4. Advance clock past pollIntervalMinutes (20 min) & publish new RSS post
@@ -331,21 +334,22 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
       },
     ]);
 
-    await worker.scheduled!(makeScheduledController(currentNow), env, MOCK_CTX);
+    await worker.scheduled(makeScheduledController(currentNow), env, MOCK_CTX);
     expect(transport.sent).toHaveLength(3);
-    const previewEmail = transport.sent[2]!;
+    const previewEmail = requireDefined(transport.sent[2], 'previewEmail');
     expect(previewEmail.to).toBe('joe@joeparavisini.com');
     expect(previewEmail.subject).toContain('Zero-Framework Workers');
 
-    const approveUrlMatch =
+    const approveUrlMatch = requireDefined(
       /https:\/\/joeparavisini\.com\/newsletter\/owner\/sends\/[^/\s]+\/approve\?token=[^\s<>"]+/.exec(
         previewEmail.text,
-      );
-    expect(approveUrlMatch).not.toBeNull();
-    const approveUrl = approveUrlMatch![0];
+      ),
+      'approveUrlMatch',
+    );
+    const approveUrl = approveUrlMatch[0];
 
     // 5. GET approve link is strictly READ-ONLY (scanner-safe)
-    const approveGetRes = await worker.fetch!(
+    const approveGetRes = await worker.fetch(
       new Request(approveUrl, { method: 'GET' }),
       env,
       MOCK_CTX,
@@ -357,7 +361,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(possePublished).toHaveLength(0);
 
     // 6. POST approve link transitions draft -> sending, enqueues email, and fires Bluesky POSSE adapter
-    const approvePostRes = await worker.fetch!(
+    const approvePostRes = await worker.fetch(
       new Request(approveUrl, {
         method: 'POST',
         headers: { accept: 'application/json' },
@@ -379,21 +383,21 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
 
     // 7. Next Cron tick drains outbox -> personalized email + RFC 8058 headers + marks send 'sent'
     currentNow = new Date('2026-01-01T12:25:00.000Z');
-    await worker.scheduled!(makeScheduledController(currentNow), env, MOCK_CTX);
+    await worker.scheduled(makeScheduledController(currentNow), env, MOCK_CTX);
     expect(transport.sent).toHaveLength(4);
-    const campaignEmail = transport.sent[3]!;
+    const campaignEmail = requireDefined(transport.sent[3], 'campaignEmail');
     expect(campaignEmail.to).toBe('ada@example.com');
     expect(campaignEmail.html).toContain('Hi Ada');
     expect(campaignEmail.html).toContain('https://joeparavisini.com/writing/zero-framework');
     expect(campaignEmail.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(campaignEmail.headers?.['Precedence']).toBe('bulk');
+    expect(campaignEmail.headers?.Precedence).toBe('bulk');
 
     const unsubHeader = campaignEmail.headers?.['List-Unsubscribe'] ?? '';
     const unsubUrl = unsubHeader.replace(/^<|>$/g, '');
     expect(unsubUrl).toMatch(/^https:\/\/joeparavisini\.com\/newsletter\/unsubscribe\?token=v1\./);
 
     // Verify send finalized as 'sent' via Admin API
-    const sendDetailRes = await worker.fetch!(
+    const sendDetailRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends/${approveJson.send.id}`, {
         headers: { authorization: `Bearer ${ADMIN_API_KEY}` },
       }),
@@ -409,7 +413,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(sendDetail.counts.sent).toBe(1);
 
     // 8. RFC 8058 One-Click Unsubscribe -> 200 OK & subscriber skipped on subsequent send
-    const unsubPostRes = await worker.fetch!(
+    const unsubPostRes = await worker.fetch(
       new Request(unsubUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -422,7 +426,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect((await findByEmail(db, 'ada@example.com'))?.status).toBe('unsubscribed');
 
     // Subsequent manual send enqueues 0 deliveries for unsubscribed Ada
-    const nextSendRes = await worker.fetch!(
+    const nextSendRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends`, {
         method: 'POST',
         headers: {
@@ -444,22 +448,14 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
   });
 
   it('supports Admin import/send/test lifecycle and real Svix-signed Resend webhooks updating suppression & stats', async () => {
-    const worker = createWorker(config, {
-      transport,
-      fetchImpl: mockFetch,
-      now: () => currentNow,
-    });
+    const worker = createTestWorker();
 
     // Unauthorized Admin API -> 401
-    const unauthRes = await worker.fetch!(
-      new Request(`${BASE_URL}/api/subscribers`),
-      env,
-      MOCK_CTX,
-    );
+    const unauthRes = await worker.fetch(new Request(`${BASE_URL}/api/subscribers`), env, MOCK_CTX);
     expect(unauthRes.status).toBe(401);
 
     // 1. Bulk import preserving active, bounced, and complained statuses
-    const import1 = await worker.fetch!(
+    const import1 = await worker.fetch(
       new Request(`${BASE_URL}/api/subscribers/import`, {
         method: 'POST',
         headers: {
@@ -481,7 +477,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(await import1.json()).toMatchObject({ imported: 3, updated: 0 });
 
     // Re-importing already-bounced as active MUST NOT unsuppress it
-    const import2 = await worker.fetch!(
+    const import2 = await worker.fetch(
       new Request(`${BASE_URL}/api/subscribers/import`, {
         method: 'POST',
         headers: {
@@ -499,7 +495,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect((await findByEmail(db, 'already-bounced@example.com'))?.status).toBe('bounced');
 
     // 2. Create manual Markdown draft, send test preview, approve, and drain outbox
-    const createRes = await worker.fetch!(
+    const createRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends`, {
         method: 'POST',
         headers: {
@@ -507,7 +503,8 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          markdown: '---\ntitle: Manual Dispatch\nurl: https://joeparavisini.com/manual\n---\nHello **{{metadata.first_name | reader}}**!',
+          markdown:
+            '---\ntitle: Manual Dispatch\nurl: https://joeparavisini.com/manual\n---\nHello **{{metadata.first_name | reader}}**!',
           mode: 'draft',
         }),
       }),
@@ -519,7 +516,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(created.send.subject).toBe('Manual Dispatch');
 
     // Test send to owner
-    const testRes = await worker.fetch!(
+    const testRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends/${created.send.id}/test`, {
         method: 'POST',
         headers: {
@@ -536,7 +533,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(transport.sent[0]?.to).toBe('joe@joeparavisini.com');
 
     // Approve via Admin API -> enqueues 2 active subscribers (not already-bounced) + fires POSSE adapter
-    const approveRes = await worker.fetch!(
+    const approveRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends/${created.send.id}/approve`, {
         method: 'POST',
         headers: { authorization: `Bearer ${ADMIN_API_KEY}` },
@@ -549,7 +546,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect(possePublished).toHaveLength(1);
 
     // Drain outbox via Cron
-    await worker.scheduled!(makeScheduledController(currentNow), env, MOCK_CTX);
+    await worker.scheduled(makeScheduledController(currentNow), env, MOCK_CTX);
     expect(transport.sent).toHaveLength(3); // 1 test + 2 campaign emails
 
     const aliceIdx = transport.sent.findIndex((e) => e.to === 'active1@example.com');
@@ -589,7 +586,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
 
     for (const wh of webhookPayloads) {
       const headers = await signSvixHeaders(RESEND_WEBHOOK_SECRET, wh.svixId, nowSec, wh.body);
-      const whRes = await worker.fetch!(
+      const whRes = await worker.fetch(
         new Request(`${BASE_URL}/webhooks/resend`, {
           method: 'POST',
           headers,
@@ -606,7 +603,7 @@ describe('syndik8 end-to-end worker integration (basePath: /newsletter)', () => 
     expect((await findByEmail(db, 'active1@example.com'))?.status).toBe('active');
 
     // GET /api/sends/:id reflects passive open/click and bounce counts
-    const statsRes = await worker.fetch!(
+    const statsRes = await worker.fetch(
       new Request(`${BASE_URL}/api/sends/${created.send.id}`, {
         headers: { authorization: `Bearer ${ADMIN_API_KEY}` },
       }),

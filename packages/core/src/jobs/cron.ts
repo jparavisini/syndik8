@@ -1,14 +1,14 @@
 import type { ChannelAdapter } from '../channels/interface.js';
 import type { Syndik8Config, Syndik8Env } from '../config.js';
 import type { EmailTransport } from '../transports/interface.js';
-import { drainOutbox, type DrainOutboxResult } from './drain-outbox.js';
+import { type DrainOutboxResult, drainOutbox } from './drain-outbox.js';
 import {
-  pollFeeds,
-  promoteScheduledSends,
   type PollFeedResult,
   type PromoteScheduledResult,
+  pollFeeds,
+  promoteScheduledSends,
 } from './poll-feeds.js';
-import { prunePendingSubscribers, type PruneResult } from './prune.js';
+import { type PruneResult, prunePendingSubscribers } from './prune.js';
 
 export interface CronTickDeps {
   db?: D1Database;

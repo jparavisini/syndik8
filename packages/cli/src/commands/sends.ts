@@ -1,13 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import type {
-  RenderMode,
-  SendMode,
-  SendStatus,
-  SendSummary,
-  Syndik8Client,
-} from '../client.js';
+import type { RenderMode, SendMode, SendStatus, SendSummary, Syndik8Client } from '../client.js';
 
 export interface SendsCommandContext {
   getClient: (options?: { requireApiKey?: boolean }) => Syndik8Client;
@@ -54,11 +48,7 @@ function unquoteYamlScalar(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length >= 2) {
     if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-      return trimmed
-        .slice(1, -1)
-        .replace(/\\"/g, '"')
-        .replace(/\\\\/g, '\\')
-        .replace(/\\n/g, '\n');
+      return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\').replace(/\\n/g, '\n');
     }
     if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
       return trimmed.slice(1, -1).replace(/''/g, "'");
@@ -102,7 +92,7 @@ export function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFile {
   const lines = normalized.split('\n');
   let closeIdx = -1;
   for (let i = 1; i < lines.length; i += 1) {
-    if (lines[i]!.trim() === '---') {
+    if (lines[i]?.trim() === '---') {
       closeIdx = i;
       break;
     }
@@ -113,13 +103,16 @@ export function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFile {
   }
 
   const fmLines = lines.slice(1, closeIdx);
-  const body = lines.slice(closeIdx + 1).join('\n').replace(/^\n+/, '');
+  const body = lines
+    .slice(closeIdx + 1)
+    .join('\n')
+    .replace(/^\n+/, '');
   const fm: ParsedFrontmatter = {};
 
   let i = 0;
   while (i < fmLines.length) {
-    const line = fmLines[i]!;
-    if (!line.trim() || line.trimStart().startsWith('#')) {
+    const line = fmLines[i];
+    if (line === undefined || !line.trim() || line.trimStart().startsWith('#')) {
       i += 1;
       continue;
     }
@@ -137,12 +130,15 @@ export function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFile {
       const listItems: string[] = [];
       let j = i + 1;
       while (j < fmLines.length) {
-        const nextLine = fmLines[j]!;
-        const match = /^\s*-\s+(.+)$/.exec(nextLine);
-        if (!match) {
+        const nextLine = fmLines[j];
+        if (nextLine === undefined) {
           break;
         }
-        const tag = unquoteYamlScalar(match[1]!);
+        const match = /^\s*-\s+(.+)$/.exec(nextLine);
+        if (!match?.[1]) {
+          break;
+        }
+        const tag = unquoteYamlScalar(match[1]);
         if (tag && !listItems.includes(tag)) {
           listItems.push(tag);
         }
@@ -185,7 +181,7 @@ export function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFile {
 function extractFirstHeading(markdown: string): string | undefined {
   for (const line of markdown.split('\n')) {
     const match = /^#\s+(.+?)\s*#*\s*$/.exec(line.trim());
-    if (match && match[1]) {
+    if (match?.[1]) {
       return match[1].trim();
     }
   }
@@ -226,18 +222,16 @@ function formatSendsTable(sends: SendSummary[]): string {
     const counts = s.counts ? `${s.counts.sent}/${s.counts.failed}` : '-';
     return [s.id, s.status, s.subject, counts, s.createdAt];
   });
-  const widths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)),
-  );
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
   const formatRow = (cols: string[]) =>
-    cols.map((col, i) => col.padEnd(widths[i]!)).join('  ').trimEnd();
-  return [formatRow(headers), ...rows.map(formatRow)].join('\n') + '\n';
+    cols
+      .map((col, i) => col.padEnd(widths[i] ?? 0))
+      .join('  ')
+      .trimEnd();
+  return `${[formatRow(headers), ...rows.map(formatRow)].join('\n')}\n`;
 }
 
-export async function runSendsCommand(
-  args: string[],
-  ctx: SendsCommandContext,
-): Promise<void> {
+export async function runSendsCommand(args: string[], ctx: SendsCommandContext): Promise<void> {
   const [subcommand, ...rest] = args;
 
   if (!subcommand || subcommand === '--help' || subcommand === '-h') {
@@ -319,9 +313,7 @@ export async function runSendsCommand(
       }
 
       const modeCount =
-        (values.draft ? 1 : 0) +
-        (values.send ? 1 : 0) +
-        (values.schedule !== undefined ? 1 : 0);
+        (values.draft ? 1 : 0) + (values.send ? 1 : 0) + (values.schedule !== undefined ? 1 : 0);
       if (modeCount > 1) {
         throw new Error('Options --draft, --send, and --schedule are mutually exclusive');
       }
@@ -416,9 +408,7 @@ export async function runSendsCommand(
       if (ctx.json) {
         ctx.stdout(`${JSON.stringify(result, null, 2)}\n`);
       } else {
-        ctx.stdout(
-          `Test email sent for ${sendId}${result.to ? ` to ${result.to}` : ''}.\n`,
-        );
+        ctx.stdout(`Test email sent for ${sendId}${result.to ? ` to ${result.to}` : ''}.\n`);
       }
       return;
     }

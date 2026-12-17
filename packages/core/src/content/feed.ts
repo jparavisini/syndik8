@@ -80,9 +80,7 @@ function extractXmlText(raw: string): string {
   const cdataRegex = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
   let result = '';
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = cdataRegex.exec(raw)) !== null) {
+  for (let match = cdataRegex.exec(raw); match !== null; match = cdataRegex.exec(raw)) {
     if (match.index > lastIndex) {
       result += decodeEntities(raw.slice(lastIndex, match.index));
     }
@@ -124,8 +122,11 @@ function findElements(xml: string, tagName: string): TagMatch[] {
   const closeTagRegex = new RegExp(`</${escaped}\\s*>`, 'gi');
   const results: TagMatch[] = [];
 
-  let openMatch: RegExpExecArray | null;
-  while ((openMatch = openTagRegex.exec(xml)) !== null) {
+  for (
+    let openMatch = openTagRegex.exec(xml);
+    openMatch !== null;
+    openMatch = openTagRegex.exec(xml)
+  ) {
     // Skip matches that fall inside an enclosing CDATA block.
     if (isInsideCdata(xml, openMatch.index)) {
       continue;
@@ -142,8 +143,13 @@ function findElements(xml: string, tagName: string): TagMatch[] {
     const contentStart = openTagRegex.lastIndex;
     closeTagRegex.lastIndex = contentStart;
     let closeMatch: RegExpExecArray | null = null;
-    while ((closeMatch = closeTagRegex.exec(xml)) !== null) {
-      if (!isInsideCdata(xml, closeMatch.index)) {
+    for (
+      let candidate = closeTagRegex.exec(xml);
+      candidate !== null;
+      candidate = closeTagRegex.exec(xml)
+    ) {
+      if (!isInsideCdata(xml, candidate.index)) {
+        closeMatch = candidate;
         break;
       }
     }
@@ -183,8 +189,7 @@ function findFirstElement(xml: string, tagNames: string[]): TagMatch | null {
 function parseAttributes(attrsRaw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const attrRegex = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-  let match: RegExpExecArray | null;
-  while ((match = attrRegex.exec(attrsRaw)) !== null) {
+  for (let match = attrRegex.exec(attrsRaw); match !== null; match = attrRegex.exec(attrsRaw)) {
     const key = (match[1] ?? '').toLowerCase();
     const rawVal = match[2] ?? match[3] ?? match[4] ?? '';
     attrs[key] = decodeEntities(rawVal);
@@ -438,7 +443,11 @@ export function parseFeed(xml: string): ParsedFeed {
     return parseAtomFeed(cleaned);
   }
 
-  if (/<rss(?=[\s/>])/i.test(cleaned) || /<channel(?=[\s/>])/i.test(cleaned) || /<rdf:RDF(?=[\s/>])/i.test(cleaned)) {
+  if (
+    /<rss(?=[\s/>])/i.test(cleaned) ||
+    /<channel(?=[\s/>])/i.test(cleaned) ||
+    /<rdf:RDF(?=[\s/>])/i.test(cleaned)
+  ) {
     return parseRssFeed(cleaned);
   }
 
@@ -454,9 +463,7 @@ export function matchesFeedCategoryFilter(
   categories: string[],
   feedConfig: Pick<FeedConfig, 'includeCategories' | 'excludeCategories'>,
 ): boolean {
-  const normalizedItemCats = new Set(
-    categories.map((c) => c.trim().toLowerCase()).filter(Boolean),
-  );
+  const normalizedItemCats = new Set(categories.map((c) => c.trim().toLowerCase()).filter(Boolean));
 
   const exclude = (feedConfig.excludeCategories ?? [])
     .map((c) => c.trim().toLowerCase())

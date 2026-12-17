@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Syndik8Config } from '../src/config.js';
-import {
-  decodeEntities,
-  matchesFeedCategoryFilter,
-  parseFeed,
-} from '../src/content/feed.js';
+import { decodeEntities, matchesFeedCategoryFilter, parseFeed } from '../src/content/feed.js';
 import {
   escapeHtml,
   markdownToHtml,
@@ -24,6 +20,7 @@ import {
   renderWelcomeEmail,
   resolveRelativeUrls,
 } from '../src/content/render.js';
+import { requireDefined } from './helpers/assert.js';
 
 const baseConfig: Syndik8Config = {
   publication: {
@@ -42,7 +39,8 @@ const baseConfig: Syndik8Config = {
   welcomeEmail: {
     enabled: true,
     subject: 'Welcome, {{metadata.first_name | friend}}!',
-    markdown: 'Thanks for joining, **{{metadata.first_name | there}}**.\n\nVisit [the archive](/writing).',
+    markdown:
+      'Thanks for joining, **{{metadata.first_name | there}}**.\n\nVisit [the archive](/writing).',
   },
   template: {
     accentColor: '#2563eb',
@@ -86,7 +84,7 @@ describe('feed parser (RSS 2.0 & Atom)', () => {
     expect(feed.siteUrl).toBe('https://joeparavisini.com/writing');
     expect(feed.items).toHaveLength(2);
 
-    const first = feed.items[0]!;
+    const first = requireDefined(feed.items[0], 'feed.items[0]');
     expect(first.guid).toBe('https://joeparavisini.com/writing/workers-d1');
     expect(first.url).toBe('https://joeparavisini.com/writing/workers-d1?ref=rss&v=1');
     expect(first.title).toBe('Cloudflare Workers & D1 \u2014 A Guide');
@@ -100,7 +98,7 @@ describe('feed parser (RSS 2.0 & Atom)', () => {
     // Deduplicated case-insensitively
     expect(first.categories).toEqual(['Engineering', 'Cloudflare']);
 
-    const second = feed.items[1]!;
+    const second = requireDefined(feed.items[1], 'feed.items[1]');
     expect(second.title).toBe('Summary Only \u00a9 2026');
     expect(second.contentHtml).toBeNull();
     expect(second.summaryHtml).toBe('Just a plain summary.');
@@ -138,7 +136,7 @@ describe('feed parser (RSS 2.0 & Atom)', () => {
     expect(feed.siteUrl).toBe('https://example.com/');
     expect(feed.items).toHaveLength(2);
 
-    const first = feed.items[0]!;
+    const first = requireDefined(feed.items[0], 'feed.items[0]');
     expect(first.guid).toBe('urn:uuid:1234-5678');
     expect(first.url).toBe('https://example.com/posts/atom-entry?a=1&b=2');
     expect(first.title).toBe('Atom Entry & Friends');
@@ -149,7 +147,7 @@ describe('feed parser (RSS 2.0 & Atom)', () => {
     );
     expect(first.categories).toEqual(['newsletter', 'Essays']);
 
-    const second = feed.items[1]!;
+    const second = requireDefined(feed.items[1], 'feed.items[1]');
     expect(second.url).toBe('https://example.com/posts/xhtml');
     expect(second.publishedAt).toBe('2026-04-02T08:15:00.000Z');
     expect(second.contentHtml).toBe('<p>Direct <strong>XHTML</strong>.</p>');
@@ -216,7 +214,9 @@ Hello world.`;
     expect(parsed.frontmatter.tags).toEqual(['engineering', 'cloudflare workers']);
     expect(parsed.body.trim()).toBe('# Body Heading\n\nHello world.');
 
-    const inlineTags = parseFrontmatter('---\nurl: https://example.com/a\ntags: [one, two]\n---\nBody');
+    const inlineTags = parseFrontmatter(
+      '---\nurl: https://example.com/a\ntags: [one, two]\n---\nBody',
+    );
     expect(inlineTags.frontmatter.url).toBe('https://example.com/a');
     expect(inlineTags.frontmatter.tags).toEqual(['one', 'two']);
 
@@ -266,8 +266,12 @@ const x = 1 < 2 && "<script>";
       '<a href="https://en.wikipedia.org/wiki/Foo_(bar)" title="Wiki"><code>code</code> link</a>',
     );
     expect(html).toContain('<img src="/images/arch.png" alt="Diagram" />');
-    expect(html).toContain('<blockquote>\n<p>A thoughtful quote spanning two lines.</p>\n</blockquote>');
-    expect(html).toContain('<ul>\n<li>First bullet</li>\n<li>Second bullet\n<ul>\n<li>Nested bullet</li>\n</ul></li>\n</ul>');
+    expect(html).toContain(
+      '<blockquote>\n<p>A thoughtful quote spanning two lines.</p>\n</blockquote>',
+    );
+    expect(html).toContain(
+      '<ul>\n<li>First bullet</li>\n<li>Second bullet\n<ul>\n<li>Nested bullet</li>\n</ul></li>\n</ul>',
+    );
     expect(html).toContain('<ol>\n<li>Step one</li>\n<li>Step two</li>\n</ol>');
     expect(html).toContain('<hr />');
     expect(html).toContain(
@@ -387,7 +391,8 @@ describe('URL rewriting, plain-text rendering, excerpt, and template interpolati
   });
 
   it('extracts clean word-boundary excerpts', () => {
-    const html = '<p>This is a fairly long paragraph with <strong>multiple</strong> words that should be trimmed cleanly at a word boundary without cutting mid-word.</p>';
+    const html =
+      '<p>This is a fairly long paragraph with <strong>multiple</strong> words that should be trimmed cleanly at a word boundary without cutting mid-word.</p>';
     const excerpt = extractExcerpt(html, 60);
     expect(excerpt.length).toBeLessThanOrEqual(60);
     expect(excerpt.endsWith('\u2026')).toBe(true);
@@ -419,9 +424,7 @@ describe('URL rewriting, plain-text rendering, excerpt, and template interpolati
       },
       true,
     );
-    expect(escaped).toContain(
-      `<p>Hi ${escapeHtml('<script>alert("x")</script>')}!</p>`,
-    );
+    expect(escaped).toContain(`<p>Hi ${escapeHtml('<script>alert("x")</script>')}!</p>`);
     expect(escaped).toContain('href="https://joeparavisini.com/unsub?a=1&amp;b=2"');
     expect(escaped).not.toContain('<script>');
   });
@@ -511,7 +514,8 @@ describe('email builders & full vs excerpt feed rendering', () => {
       config: {
         ...baseConfig,
         template: {
-          customShell: (ctx) => `<custom data-pub="${ctx.publicationName}">${ctx.bodyHtml}</custom>`,
+          customShell: (ctx) =>
+            `<custom data-pub="${ctx.publicationName}">${ctx.bodyHtml}</custom>`,
         },
       },
       subject: 'Custom',
@@ -532,16 +536,18 @@ describe('email builders & full vs excerpt feed rendering', () => {
     expect(confirm.html).toContain('https://joeparavisini.com/newsletter/confirm?token=tok1');
     expect(confirm.html).not.toContain('>Unsubscribe<');
 
-    const welcome = renderWelcomeEmail({
-      config: baseConfig,
-      unsubscribeUrl: 'https://joeparavisini.com/newsletter/unsubscribe?token=u1',
-      metadata: { first_name: 'Ada' },
-    });
-    expect(welcome).not.toBeNull();
-    expect(welcome!.subject).toBe('Welcome, Ada!');
-    expect(welcome!.html).toContain('<strong>Ada</strong>');
-    expect(welcome!.html).toContain('https://joeparavisini.com/writing');
-    expect(welcome!.headers).toEqual({
+    const welcome = requireDefined(
+      renderWelcomeEmail({
+        config: baseConfig,
+        unsubscribeUrl: 'https://joeparavisini.com/newsletter/unsubscribe?token=u1',
+        metadata: { first_name: 'Ada' },
+      }),
+      'welcome email',
+    );
+    expect(welcome.subject).toBe('Welcome, Ada!');
+    expect(welcome.html).toContain('<strong>Ada</strong>');
+    expect(welcome.html).toContain('https://joeparavisini.com/writing');
+    expect(welcome.headers).toEqual({
       'List-Unsubscribe': '<https://joeparavisini.com/newsletter/unsubscribe?token=u1>',
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     });
@@ -571,7 +577,9 @@ describe('email builders & full vs excerpt feed rendering', () => {
     expect(preview.html).toContain('Approve &amp; Send');
     expect(preview.html).toContain('Cancel Send');
     expect(preview.html).toContain('42');
-    expect(preview.text).toContain('Approve & Send: https://joeparavisini.com/newsletter/owner/sends/send-1/approve?token=a');
+    expect(preview.text).toContain(
+      'Approve & Send: https://joeparavisini.com/newsletter/owner/sends/send-1/approve?token=a',
+    );
 
     const campaign = renderCampaignEmailForSubscriber({
       config: baseConfig,

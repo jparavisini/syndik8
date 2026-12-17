@@ -20,25 +20,17 @@ function formatFeedsTable(feeds: FeedStateInfo[]): string {
     return 'No feeds configured.\n';
   }
   const headers = ['ID', 'MODE', 'SEEDED', 'LAST POLLED', 'URL'];
-  const rows = feeds.map((f) => [
-    f.id,
-    f.mode,
-    f.seededAt ?? '-',
-    f.lastPolledAt ?? '-',
-    f.url,
-  ]);
-  const widths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)),
-  );
+  const rows = feeds.map((f) => [f.id, f.mode, f.seededAt ?? '-', f.lastPolledAt ?? '-', f.url]);
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
   const formatRow = (cols: string[]) =>
-    cols.map((col, i) => col.padEnd(widths[i]!)).join('  ').trimEnd();
-  return [formatRow(headers), ...rows.map(formatRow)].join('\n') + '\n';
+    cols
+      .map((col, i) => col.padEnd(widths[i] ?? 0))
+      .join('  ')
+      .trimEnd();
+  return `${[formatRow(headers), ...rows.map(formatRow)].join('\n')}\n`;
 }
 
-export async function runFeedsCommand(
-  args: string[],
-  ctx: FeedsCommandContext,
-): Promise<void> {
+export async function runFeedsCommand(args: string[], ctx: FeedsCommandContext): Promise<void> {
   const [subcommand, ...rest] = args;
 
   if (!subcommand || subcommand === '--help' || subcommand === '-h') {

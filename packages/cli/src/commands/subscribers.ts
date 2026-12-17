@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Syndik8Client, Subscriber, SubscriberStatus } from '../client.js';
+import type { Subscriber, SubscriberStatus, Syndik8Client } from '../client.js';
 import { parseSubscriberCsv } from '../csv.js';
 
 export interface SubscribersCommandContext {
@@ -91,12 +91,13 @@ function formatSubscribersTable(subscribers: Subscriber[]): string {
     s.source ?? '-',
     s.createdAt,
   ]);
-  const widths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)),
-  );
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
   const formatRow = (cols: string[]) =>
-    cols.map((col, i) => col.padEnd(widths[i]!)).join('  ').trimEnd();
-  return [formatRow(headers), ...rows.map(formatRow)].join('\n') + '\n';
+    cols
+      .map((col, i) => col.padEnd(widths[i] ?? 0))
+      .join('  ')
+      .trimEnd();
+  return `${[formatRow(headers), ...rows.map(formatRow)].join('\n')}\n`;
 }
 
 export async function runSubscribersCommand(
@@ -319,7 +320,12 @@ export async function runSubscribersCommand(
         if (ctx.json) {
           ctx.stdout(
             `${JSON.stringify(
-              { ok: true, format: rawFormat, out: values.out, bytes: Buffer.byteLength(exported, 'utf8') },
+              {
+                ok: true,
+                format: rawFormat,
+                out: values.out,
+                bytes: Buffer.byteLength(exported, 'utf8'),
+              },
               null,
               2,
             )}\n`,
@@ -386,6 +392,8 @@ export async function runSubscribersCommand(
     }
 
     default:
-      throw new Error(`Unknown subscribers subcommand "${subcommand}". Run "syndik8 subscribers --help".`);
+      throw new Error(
+        `Unknown subscribers subcommand "${subcommand}". Run "syndik8 subscribers --help".`,
+      );
   }
 }

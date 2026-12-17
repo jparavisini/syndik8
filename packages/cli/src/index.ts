@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { Syndik8Client, type FetchLike } from './client.js';
+import { type FetchLike, Syndik8Client } from './client.js';
 import { runFeedsCommand } from './commands/feeds.js';
 import { runSendsCommand } from './commands/sends.js';
 import { runSubscribersCommand } from './commands/subscribers.js';
@@ -60,7 +60,10 @@ function extractGlobalOptions(argv: string[]): GlobalOptions {
   const rest: string[] = [];
 
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
+    const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
 
     if (arg === '--') {
       rest.push(...argv.slice(i));
@@ -153,7 +156,10 @@ async function loadRcConfig(cwd: string): Promise<RcConfig> {
       continue;
     }
     const key = clean.slice(0, eq).trim();
-    const val = clean.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    const val = clean
+      .slice(eq + 1)
+      .trim()
+      .replace(/^["']|["']$/g, '');
     if (key === 'SYNDIK8_URL' || key === 'url') {
       config.url = val;
     } else if (key === 'SYNDIK8_API_KEY' || key === 'apiKey') {

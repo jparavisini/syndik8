@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Syndik8Config, Syndik8Env } from '../src/config.js';
-import type { OutboundEmail } from '../src/transports/interface.js';
 import { createTransport } from '../src/transports/factory.js';
+import type { OutboundEmail } from '../src/transports/interface.js';
 import { ResendTransport } from '../src/transports/resend.js';
 import {
   SesTransport,
+  type SnsMessage,
   buildRawMimeMessage,
   buildSnsCanonicalString,
   extractSpkiFromPem,
   signAwsV4Request,
-  type SnsMessage,
 } from '../src/transports/ses.js';
+import { requireDefined } from './helpers/assert.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -177,23 +178,23 @@ describe('ResendTransport', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const [url, init] = requireDefined(fetchMock.mock.calls[0], 'fetchMock.mock.calls[0]');
     expect(url).toBe('https://api.resend.com/emails');
     expect(init?.method).toBe('POST');
     const headers = init?.headers as Record<string, string>;
-    expect(headers['Authorization']).toBe('Bearer re_test_key');
+    expect(headers.Authorization).toBe('Bearer re_test_key');
     expect(headers['Idempotency-Key']).toBe('deliv-123');
 
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body['from']).toBe('Joe Paravisini <newsletter@joeparavisini.com>');
-    expect(body['to']).toEqual(['ada@example.com']);
-    expect(body['reply_to']).toBe('joe@joeparavisini.com');
-    expect(body['headers']).toEqual({
+    expect(body.from).toBe('Joe Paravisini <newsletter@joeparavisini.com>');
+    expect(body.to).toEqual(['ada@example.com']);
+    expect(body.reply_to).toBe('joe@joeparavisini.com');
+    expect(body.headers).toEqual({
       'List-Unsubscribe': '<https://joeparavisini.com/newsletter/unsubscribe?token=tok1>',
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       Precedence: 'bulk',
     });
-    expect(body['tags']).toEqual([
+    expect(body.tags).toEqual([
       { name: 'send_id', value: 'send-1' },
       { name: 'subscriber_id', value: 'sub-1' },
     ]);
@@ -272,11 +273,14 @@ describe('ResendTransport', () => {
 
     expect(calls).toHaveLength(3);
     expect(calls.map((c) => c.count)).toEqual([100, 100, 5]);
-    expect(calls[0]!.url).toBe('https://api.resend.com/emails/batch');
-    expect((calls[0]!.items[0]!['headers'] as Record<string, string>)['List-Unsubscribe']).toBe(
+    const firstCall = requireDefined(calls[0], 'calls[0]');
+    expect(firstCall.url).toBe('https://api.resend.com/emails/batch');
+    const firstItem = requireDefined(firstCall.items[0], 'calls[0].items[0]');
+    expect((firstItem.headers as Record<string, string>)['List-Unsubscribe']).toBe(
       '<https://joeparavisini.com/newsletter/unsubscribe?token=u0>',
     );
-    expect((calls[0]!.items[42]!['headers'] as Record<string, string>)['List-Unsubscribe']).toBe(
+    const item42 = requireDefined(firstCall.items[42], 'calls[0].items[42]');
+    expect((item42.headers as Record<string, string>)['List-Unsubscribe']).toBe(
       '<https://joeparavisini.com/newsletter/unsubscribe?token=u42>',
     );
 
@@ -312,18 +316,22 @@ describe('ResendTransport', () => {
 
     const rateLimited = new ResendTransport({
       apiKey: 're_test',
-      fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(JSON.stringify({ message: 'rate limit' }), { status: 429 }),
-      ),
+      fetchImpl: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ message: 'rate limit' }), { status: 429 }),
+        ),
     });
     const res429 = await rateLimited.sendBatch(emails);
     expect(res429.every((r) => !r.ok && r.retryable === true)).toBe(true);
 
     const invalid = new ResendTransport({
       apiKey: 're_test',
-      fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(JSON.stringify({ message: 'validation error' }), { status: 422 }),
-      ),
+      fetchImpl: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ message: 'validation error' }), { status: 422 }),
+        ),
     });
     const res422 = await invalid.sendBatch(emails);
     expect(res422.every((r) => !r.ok && r.retryable === false)).toBe(true);
@@ -357,8 +365,7 @@ describe('ResendTransport', () => {
       { resendType: 'email.sent', expectedType: 'ignore' },
     ];
 
-    for (let i = 0; i < eventCases.length; i += 1) {
-      const tc = eventCases[i]!;
+    for (const [i, tc] of eventCases.entries()) {
       const svixId = `msg_svix_${i}`;
       const payload = {
         type: tc.resendType,
@@ -551,7 +558,8 @@ describe('SesTransport', () => {
       text: 'Plain text body — café 🚀',
       html: '<p>HTML body — café 🚀</p>',
       headers: {
-        'List-Unsubscribe': '<https://joeparavisini.com/newsletter/unsubscribe?token=abc>\r\nX-Injected: bad',
+        'List-Unsubscribe':
+          '<https://joeparavisini.com/newsletter/unsubscribe?token=abc>\r\nX-Injected: bad',
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
         Precedence: 'bulk',
         'Content-Type': 'text/evil', // must be ignored (reserved)
@@ -572,7 +580,9 @@ describe('SesTransport', () => {
     expect(mime).toContain('Reply-To: joe@joeparavisini.com');
     expect(mime).toContain('Subject: =?UTF-8?B?');
     expect(mime).toContain('MIME-Version: 1.0');
-    expect(mime).toContain('List-Unsubscribe: <https://joeparavisini.com/newsletter/unsubscribe?token=abc>');
+    expect(mime).toContain(
+      'List-Unsubscribe: <https://joeparavisini.com/newsletter/unsubscribe?token=abc>',
+    );
     expect(mime).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
     expect(mime).toContain('Precedence: bulk');
     expect(mime).toContain('Content-Type: multipart/alternative; boundary="test_boundary_123"');
@@ -580,11 +590,11 @@ describe('SesTransport', () => {
     // Decode text/plain and text/html parts and verify exact UTF-8 round-trip
     const parts = mime.split('--test_boundary_123');
     expect(parts.length).toBeGreaterThanOrEqual(3);
-    const plainPart = parts[1]!;
-    const htmlPart = parts[2]!;
+    const plainPart = requireDefined(parts[1], 'plainPart');
+    const htmlPart = requireDefined(parts[2], 'htmlPart');
 
-    const plainBodyB64 = plainPart.split('\r\n\r\n')[1]!.trim();
-    const htmlBodyB64 = htmlPart.split('\r\n\r\n')[1]!.trim();
+    const plainBodyB64 = requireDefined(plainPart.split('\r\n\r\n')[1], 'plainBodyB64').trim();
+    const htmlBodyB64 = requireDefined(htmlPart.split('\r\n\r\n')[1], 'htmlBodyB64').trim();
 
     expect(decoder.decode(base64ToBytes(plainBodyB64))).toBe('Plain text body — café 🚀');
     expect(decoder.decode(base64ToBytes(htmlBodyB64))).toBe('<p>HTML body — café 🚀</p>');
@@ -616,15 +626,15 @@ describe('SesTransport', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const [url, init] = requireDefined(fetchMock.mock.calls[0], 'fetchMock.mock.calls[0]');
     expect(url).toBe('https://email.us-east-1.amazonaws.com/v2/email/outbound-emails');
     expect(init?.method).toBe('POST');
 
     const headers = init?.headers as Record<string, string>;
-    expect(headers['host']).toBe('email.us-east-1.amazonaws.com');
+    expect(headers.host).toBe('email.us-east-1.amazonaws.com');
     expect(headers['x-amz-date']).toBe('20260501T100000Z');
     expect(headers['x-amz-content-sha256']).toMatch(/^[0-9a-f]{64}$/);
-    expect(headers['authorization']).toMatch(
+    expect(headers.authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/20260501\/us-east-1\/ses\/aws4_request, SignedHeaders=.*, Signature=[0-9a-f]{64}$/,
     );
 
@@ -644,7 +654,9 @@ describe('SesTransport', () => {
     ]);
 
     const decodedMime = decoder.decode(base64ToBytes(payload.Content.Raw.Data));
-    expect(decodedMime).toContain('List-Unsubscribe: <https://joeparavisini.com/newsletter/unsubscribe?token=tok1>');
+    expect(decodedMime).toContain(
+      'List-Unsubscribe: <https://joeparavisini.com/newsletter/unsubscribe?token=tok1>',
+    );
     expect(decodedMime).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
   });
 
@@ -655,12 +667,32 @@ describe('SesTransport', () => {
       throwErr?: boolean;
       expectedRetryable: boolean;
     }> = [
-      { status: 429, body: JSON.stringify({ message: 'TooManyRequestsException' }), expectedRetryable: true },
-      { status: 500, body: JSON.stringify({ message: 'InternalFailure' }), expectedRetryable: true },
-      { status: 400, body: JSON.stringify({ message: 'Throttling: Maximum sending rate exceeded' }), expectedRetryable: true },
+      {
+        status: 429,
+        body: JSON.stringify({ message: 'TooManyRequestsException' }),
+        expectedRetryable: true,
+      },
+      {
+        status: 500,
+        body: JSON.stringify({ message: 'InternalFailure' }),
+        expectedRetryable: true,
+      },
+      {
+        status: 400,
+        body: JSON.stringify({ message: 'Throttling: Maximum sending rate exceeded' }),
+        expectedRetryable: true,
+      },
       { throwErr: true, expectedRetryable: true },
-      { status: 400, body: JSON.stringify({ message: 'MessageRejected: Email address is not verified' }), expectedRetryable: false },
-      { status: 403, body: JSON.stringify({ message: 'InvalidSignatureException' }), expectedRetryable: false },
+      {
+        status: 400,
+        body: JSON.stringify({ message: 'MessageRejected: Email address is not verified' }),
+        expectedRetryable: false,
+      },
+      {
+        status: 403,
+        body: JSON.stringify({ message: 'InvalidSignatureException' }),
+        expectedRetryable: false,
+      },
     ];
 
     for (const tc of cases) {
@@ -704,7 +736,7 @@ describe('SesTransport', () => {
         Destination: { ToAddresses: string[] };
         Content: { Raw: { Data: string } };
       };
-      const to = body.Destination.ToAddresses[0]!;
+      const to = requireDefined(body.Destination.ToAddresses[0], 'ToAddresses[0]');
       const mime = decoder.decode(base64ToBytes(body.Content.Raw.Data));
       const match = /List-Unsubscribe: ([^\r\n]+)/.exec(mime);
       if (match?.[1]) {

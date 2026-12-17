@@ -25,7 +25,8 @@ import {
 import { prunePendingSubscribers } from '../src/jobs/prune.js';
 import { publishSend } from '../src/jobs/publish.js';
 import type { EmailTransport, OutboundEmail, SendResult } from '../src/transports/interface.js';
-import { createTestD1, type TestD1Database } from './helpers/d1.js';
+import { requireDefined } from './helpers/assert.js';
+import { type TestD1Database, createTestD1 } from './helpers/d1.js';
 
 const SIGNING_SECRET = 'test-signing-secret-at-least-32-bytes-long!!';
 
@@ -79,8 +80,12 @@ function makeRss(
   const xmlItems = items
     .map((item) => {
       const cats = (item.categories ?? []).map((c) => `<category>${c}</category>`).join('');
-      const content = item.content ? `<content:encoded><![CDATA[${item.content}]]></content:encoded>` : '';
-      const desc = item.description ? `<description><![CDATA[${item.description}]]></description>` : '';
+      const content = item.content
+        ? `<content:encoded><![CDATA[${item.content}]]></content:encoded>`
+        : '';
+      const desc = item.description
+        ? `<description><![CDATA[${item.description}]]></description>`
+        : '';
       return `<item><guid>${item.guid}</guid><title>${item.title}</title><link>${item.link}</link>${desc}${content}${cats}</item>`;
     })
     .join('\n');
@@ -253,12 +258,7 @@ describe('channels & background jobs', () => {
     });
 
     const t0 = new Date('2026-03-10T12:00:00.000Z');
-    await seedFeed(
-      feedConfig,
-      db,
-      async () => new Response(makeRss([]), { status: 200 }),
-      t0,
-    );
+    await seedFeed(feedConfig, db, async () => new Response(makeRss([]), { status: 200 }), t0);
 
     const rssV2 = makeRss([
       {
@@ -303,36 +303,41 @@ describe('channels & background jobs', () => {
     expect((await findFeedItem(db, 'writing', 'skip-no-match'))?.status).toBe('skipped');
     expect((await findFeedItem(db, 'writing', 'skip-excluded'))?.status).toBe('skipped');
 
-    const queuedItem = await findFeedItem(db, 'writing', 'match-post');
-    expect(queuedItem?.status).toBe('queued');
-    expect(queuedItem?.sendId).toBeTruthy();
+    const queuedItem = requireDefined(
+      await findFeedItem(db, 'writing', 'match-post'),
+      'queuedItem',
+    );
+    expect(queuedItem.status).toBe('queued');
+    const queuedSendId = requireDefined(queuedItem.sendId, 'queuedItem.sendId');
 
-    const send = await getSendById(db, queuedItem!.sendId!);
-    expect(send?.status).toBe('draft');
-    expect(send?.ownerNotifiedAt).toBe(t1.toISOString());
-    expect(send?.bodyHtml).toContain('https://joeparavisini.com/about');
+    const send = requireDefined(await getSendById(db, queuedSendId), 'send');
+    expect(send.status).toBe('draft');
+    expect(send.ownerNotifiedAt).toBe(t1.toISOString());
+    expect(send.bodyHtml).toContain('https://joeparavisini.com/about');
 
     // Verify owner preview email received valid HMAC-signed approve & cancel tokens
     expect(transport.singleCalls).toHaveLength(1);
-    const previewEmail = transport.singleCalls[0]!;
+    const previewEmail = requireDefined(transport.singleCalls[0], 'previewEmail');
     expect(previewEmail.to).toBe('joe@joeparavisini.com');
     expect(previewEmail.subject).toBe('[Preview] Deep Engineering Post');
 
-    const approveMatch = /\/owner\/sends\/([^/]+)\/approve\?token=([^"&\s]+)/.exec(previewEmail.text);
+    const approveMatch = /\/owner\/sends\/([^/]+)\/approve\?token=([^"&\s]+)/.exec(
+      previewEmail.text,
+    );
     const cancelMatch = /\/owner\/sends\/([^/]+)\/cancel\?token=([^"&\s]+)/.exec(previewEmail.text);
-    expect(approveMatch).not.toBeNull();
-    expect(cancelMatch).not.toBeNull();
+    const approveTokenRaw = requireDefined(approveMatch?.[2], 'approveMatch[2]');
+    const cancelTokenRaw = requireDefined(cancelMatch?.[2], 'cancelMatch[2]');
 
-    const approveVerify = await verifyToken(decodeURIComponent(approveMatch![2]!), SIGNING_SECRET, {
+    const approveVerify = await verifyToken(decodeURIComponent(approveTokenRaw), SIGNING_SECRET, {
       expectedAction: 'owner_approve',
-      expectedSendId: send!.id,
+      expectedSendId: send.id,
       now: t1,
     });
     expect(approveVerify.ok).toBe(true);
 
-    const cancelVerify = await verifyToken(decodeURIComponent(cancelMatch![2]!), SIGNING_SECRET, {
+    const cancelVerify = await verifyToken(decodeURIComponent(cancelTokenRaw), SIGNING_SECRET, {
       expectedAction: 'owner_cancel',
-      expectedSendId: send!.id,
+      expectedSendId: send.id,
       now: t1,
     });
     expect(cancelVerify.ok).toBe(true);
@@ -373,10 +378,13 @@ describe('channels & background jobs', () => {
       force: true,
     });
 
-    const item = await findFeedItem(db, 'writing', 'post-auto');
-    const sendBefore = await getSendById(db, item!.sendId!);
-    expect(sendBefore?.status).toBe('scheduled');
-    expect(sendBefore?.scheduledFor).toBe('2026-03-10T12:50:00.000Z');
+    const item = requireDefined(await findFeedItem(db, 'writing', 'post-auto'), 'item');
+    const sendBefore = requireDefined(
+      await getSendById(db, requireDefined(item.sendId, 'item.sendId')),
+      'sendBefore',
+    );
+    expect(sendBefore.status).toBe('scheduled');
+    expect(sendBefore.scheduledFor).toBe('2026-03-10T12:50:00.000Z');
     expect(transport.singleCalls[0]?.subject).toBe('[Scheduled] Original Title (Typo)');
 
     // 10 minutes before grace window ends: not yet due
@@ -405,11 +413,11 @@ describe('channels & background jobs', () => {
       now: tDue,
     });
 
-    expect(promoted.refreshed).toEqual([sendBefore!.id]);
-    expect(promoted.promoted).toEqual([sendBefore!.id]);
+    expect(promoted.refreshed).toEqual([sendBefore.id]);
+    expect(promoted.promoted).toEqual([sendBefore.id]);
     expect(promoted.enqueued).toBe(1);
 
-    const updatedSend = await getSendById(db, sendBefore!.id);
+    const updatedSend = await getSendById(db, sendBefore.id);
     expect(updatedSend?.status).toBe('sending');
     expect(updatedSend?.subject).toBe('Corrected Final Title');
     expect(updatedSend?.bodyHtml).toContain('Polished body after edit.');
@@ -532,9 +540,12 @@ describe('channels & background jobs', () => {
     expect(tick1.finalizedSendIds).toEqual([]);
 
     // Verify s1 received personalized content & valid RFC 8058 headers, and s2 was NEVER emailed
-    const sentEmails = transport.batchCalls[0]!;
+    const sentEmails = requireDefined(transport.batchCalls[0], 'sentEmails');
     expect(sentEmails.map((e) => e.to).sort()).toEqual([s1.email, s3.email]);
-    const aliceEmail = sentEmails.find((e) => e.to === s1.email)!;
+    const aliceEmail = requireDefined(
+      sentEmails.find((e) => e.to === s1.email),
+      'aliceEmail',
+    );
     expect(aliceEmail.subject).toBe('Issue #1 for Alice');
     expect(aliceEmail.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(aliceEmail.headers?.Precedence).toBe('bulk');
@@ -616,7 +627,11 @@ describe('channels & background jobs', () => {
       },
       t0,
     );
-    await publishSend(failSend.id, { db, config: makeConfig({ transport: { provider: 'resend', batchSize: 10 } }), now: t0 });
+    await publishSend(failSend.id, {
+      db,
+      config: makeConfig({ transport: { provider: 'resend', batchSize: 10 } }),
+      now: t0,
+    });
 
     transport.batchHandler = (emails) =>
       emails.map((e) => ({
@@ -651,7 +666,10 @@ describe('channels & background jobs', () => {
     const now = new Date('2026-03-10T12:00:00.000Z');
 
     await upsertPending(db, { email: 'stale@example.com', now: oldDate });
-    await upsertPending(db, { email: 'fresh@example.com', now: new Date('2026-03-08T00:00:00.000Z') });
+    await upsertPending(db, {
+      email: 'fresh@example.com',
+      now: new Date('2026-03-08T00:00:00.000Z'),
+    });
     await adminUpsertSubscriber(db, { email: 'active@example.com', status: 'active' }, oldDate);
 
     // Direct prune check

@@ -1,6 +1,6 @@
 import type { FeedConfig, Syndik8Config } from '../config.js';
 import type { EmailShellContext, RenderMode, SendRecord, Subscriber } from '../types.js';
-import { decodeEntities, type ParsedFeedItem } from './feed.js';
+import { type ParsedFeedItem, decodeEntities } from './feed.js';
 import { escapeHtml, isSafeEmailUrl, markdownToHtml, sanitizeEmailHtml } from './markdown.js';
 
 export interface TemplateVars {
@@ -84,7 +84,13 @@ export function resolveRelativeUrls(html: string, siteUrl: string): string {
 
       const rewrittenAttrs = attrsRaw.replace(
         /\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
-        (attrFull, attrName: string, dq: string | undefined, sq: string | undefined, bare: string | undefined) => {
+        (
+          attrFull,
+          attrName: string,
+          dq: string | undefined,
+          sq: string | undefined,
+          bare: string | undefined,
+        ) => {
           const val = dq ?? sq ?? bare ?? '';
           const resolved = resolveSingleUrl(val, siteUrl);
           if (resolved === val) {
@@ -118,7 +124,7 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
   const stashPre = (content: string): string => {
     const idx = preBlocks.length;
     preBlocks.push(content);
-    return `\n\n\u0000PRE${idx}\u0000\n\n`;
+    return `\n\n\uE000PRE${idx}\uE000\n\n`;
   };
 
   let text = html.replace(/\r\n/g, '\n');
@@ -140,26 +146,23 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
   });
 
   // Links: preserve URL inline as `Link text (https://...)`
-  text = text.replace(
-    /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi,
-    (_m, attrs: string, inner: string) => {
-      const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs);
-      const href = decodeEntities(hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '').trim();
-      const label = stripTagsToText(inner).replace(/\s+/g, ' ').trim();
+  text = text.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_m, attrs: string, inner: string) => {
+    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs);
+    const href = decodeEntities(hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '').trim();
+    const label = stripTagsToText(inner).replace(/\s+/g, ' ').trim();
 
-      if (!href || href.startsWith('#') || !isSafeEmailUrl(href)) {
-        return label;
-      }
-      if (!label) {
-        return href;
-      }
-      const normalizedHref = href.replace(/^mailto:/i, '');
-      if (label === href || label === normalizedHref) {
-        return label;
-      }
-      return `${label} (${href})`;
-    },
-  );
+    if (!href || href.startsWith('#') || !isSafeEmailUrl(href)) {
+      return label;
+    }
+    if (!label) {
+      return href;
+    }
+    const normalizedHref = href.replace(/^mailto:/i, '');
+    if (label === href || label === normalizedHref) {
+      return label;
+    }
+    return `${label} (${href})`;
+  });
 
   // Images with alt text
   text = text.replace(/<img\b([^>]*)>/gi, (_m, attrs: string) => {
@@ -169,14 +172,17 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
   });
 
   // Headings h1..h6
-  text = text.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, levelStr: string, inner: string) => {
-    const level = Number.parseInt(levelStr, 10);
-    const headingText = stripTagsToText(inner).replace(/\s+/g, ' ').trim();
-    if (!headingText) {
-      return '';
-    }
-    return `\n\n${'#'.repeat(level)} ${headingText}\n\n`;
-  });
+  text = text.replace(
+    /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi,
+    (_m, levelStr: string, inner: string) => {
+      const level = Number.parseInt(levelStr, 10);
+      const headingText = stripTagsToText(inner).replace(/\s+/g, ' ').trim();
+      if (!headingText) {
+        return '';
+      }
+      return `\n\n${'#'.repeat(level)} ${headingText}\n\n`;
+    },
+  );
 
   // Horizontal rules
   text = text.replace(/<hr\b[^>]*\/?>/gi, '\n\n---\n\n');
@@ -202,10 +208,11 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
   text = text.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol\s*>/gi, (_m, inner: string) => {
     const items: string[] = [];
     const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi;
-    let liMatch: RegExpExecArray | null;
     let idx = 1;
-    while ((liMatch = liRegex.exec(inner)) !== null) {
-      const itemText = stripTagsToText(liMatch[1] ?? '').replace(/\s+/g, ' ').trim();
+    for (let liMatch = liRegex.exec(inner); liMatch !== null; liMatch = liRegex.exec(inner)) {
+      const itemText = stripTagsToText(liMatch[1] ?? '')
+        .replace(/\s+/g, ' ')
+        .trim();
       items.push(`${idx++}. ${itemText}`);
     }
     return items.length > 0 ? `\n\n${items.join('\n')}\n\n` : '';
@@ -215,9 +222,10 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
   text = text.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul\s*>/gi, (_m, inner: string) => {
     const items: string[] = [];
     const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi;
-    let liMatch: RegExpExecArray | null;
-    while ((liMatch = liRegex.exec(inner)) !== null) {
-      const itemText = stripTagsToText(liMatch[1] ?? '').replace(/\s+/g, ' ').trim();
+    for (let liMatch = liRegex.exec(inner); liMatch !== null; liMatch = liRegex.exec(inner)) {
+      const itemText = stripTagsToText(liMatch[1] ?? '')
+        .replace(/\s+/g, ' ')
+        .trim();
       items.push(`- ${itemText}`);
     }
     return items.length > 0 ? `\n\n${items.join('\n')}\n\n` : '';
@@ -231,8 +239,14 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
 
   // Line breaks and block-level boundaries
   text = text.replace(/<br\s*\/?>/gi, '\n');
-  text = text.replace(/<\/(?:p|div|section|article|header|footer|tr|table|figure|figcaption)\s*>/gi, '\n\n');
-  text = text.replace(/<(?:p|div|section|article|header|footer|tr|table|figure|figcaption)\b[^>]*>/gi, '\n\n');
+  text = text.replace(
+    /<\/(?:p|div|section|article|header|footer|tr|table|figure|figcaption)\s*>/gi,
+    '\n\n',
+  );
+  text = text.replace(
+    /<(?:p|div|section|article|header|footer|tr|table|figure|figcaption)\b[^>]*>/gi,
+    '\n\n',
+  );
   text = text.replace(/<\/(?:td|th)\s*>/gi, '  ');
 
   // Strip remaining HTML tags and decode entities
@@ -240,7 +254,10 @@ function htmlToPlainTextInner(html: string, preBlocks: string[]): string {
 
   // Normalize whitespace line-by-line (while placeholders protect <pre> blocks)
   const lines = text.split('\n').map((line) => line.replace(/[ \t\u00a0]+/g, ' ').trim());
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
@@ -256,16 +273,19 @@ export function htmlToPlainText(html: string): string {
   }
 
   // Restore verbatim <pre> blocks (also prefixing lines with `> ` if inside a blockquote line)
-  const restored = normalized.replace(/(^|\n)(> )*\u0000PRE(\d+)\u0000/g, (_m, lead: string, quotePrefix: string | undefined, num: string) => {
-    const block = preBlocks[Number.parseInt(num, 10)] ?? '';
-    if (!quotePrefix) {
-      return `${lead}${block}`;
-    }
-    return `${lead}${block
-      .split('\n')
-      .map((l) => `${quotePrefix}${l}`)
-      .join('\n')}`;
-  });
+  const restored = normalized.replace(
+    /(^|\n)(> )*\uE000PRE(\d+)\uE000/g,
+    (_m, lead: string, quotePrefix: string | undefined, num: string) => {
+      const block = preBlocks[Number.parseInt(num, 10)] ?? '';
+      if (!quotePrefix) {
+        return `${lead}${block}`;
+      }
+      return `${lead}${block
+        .split('\n')
+        .map((l) => `${quotePrefix}${l}`)
+        .join('\n')}`;
+    },
+  );
 
   return restored.replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -384,7 +404,9 @@ export function defaultEmailShell(ctx: EmailShellContext): string {
 
   const footerParts: string[] = [];
   if (ctx.footerHtml) {
-    footerParts.push(`<div class="syndik8-custom-footer" style="margin:0 0 12px 0;">${ctx.footerHtml}</div>`);
+    footerParts.push(
+      `<div class="syndik8-custom-footer" style="margin:0 0 12px 0;">${ctx.footerHtml}</div>`,
+    );
   }
 
   const metaLineParts: string[] = [];
@@ -473,13 +495,15 @@ export function renderEmail(input: RenderEmailInput): RenderedEmail {
   const resolvedBody = resolveRelativeUrls(sanitizedBody, config.publication.siteUrl);
   const interpolatedBodyHtml = interpolateTemplate(resolvedBody, templateVars, true);
 
-  const rawTextBase =
-    input.bodyText !== undefined ? input.bodyText : htmlToPlainText(resolvedBody);
+  const rawTextBase = input.bodyText !== undefined ? input.bodyText : htmlToPlainText(resolvedBody);
   const interpolatedTextBody = interpolateTemplate(rawTextBase, templateVars, false);
 
   const headerHtml = config.template?.headerHtml
     ? interpolateTemplate(
-        resolveRelativeUrls(sanitizeEmailHtml(config.template.headerHtml), config.publication.siteUrl),
+        resolveRelativeUrls(
+          sanitizeEmailHtml(config.template.headerHtml),
+          config.publication.siteUrl,
+        ),
         templateVars,
         true,
       )
@@ -487,7 +511,10 @@ export function renderEmail(input: RenderEmailInput): RenderedEmail {
 
   const footerHtml = config.template?.footerHtml
     ? interpolateTemplate(
-        resolveRelativeUrls(sanitizeEmailHtml(config.template.footerHtml), config.publication.siteUrl),
+        resolveRelativeUrls(
+          sanitizeEmailHtml(config.template.footerHtml),
+          config.publication.siteUrl,
+        ),
         templateVars,
         true,
       )
@@ -564,7 +591,7 @@ export function renderConfirmationEmail(params: {
   const safeConfirmUrl = escapeHtml(confirmUrl);
 
   const bodyHtml = [
-    `<p>Hi {{metadata.first_name | there}},</p>`,
+    '<p>Hi {{metadata.first_name | there}},</p>',
     `<p>Please confirm your subscription to <strong>${pubName}</strong> by clicking the link below:</p>`,
     `<p style="margin:24px 0;"><a href="${safeConfirmUrl}" style="display:inline-block;padding:10px 18px;background-color:${accent};color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Confirm subscription</a></p>`,
     `<p style="font-size:14px;color:#6b7280;">Or copy and paste this URL into your browser:<br /><a href="${safeConfirmUrl}">${safeConfirmUrl}</a></p>`,
@@ -749,10 +776,7 @@ export function renderFeedItemContent(
   }
 
   // Excerpt mode or fallback when feed lacks full body
-  const sourceHtml =
-    (item.summaryHtml && item.summaryHtml.trim()) ||
-    (item.contentHtml && item.contentHtml.trim()) ||
-    '';
+  const sourceHtml = item.summaryHtml?.trim() || item.contentHtml?.trim() || '';
   const sanitizedSource = resolveRelativeUrls(sanitizeEmailHtml(sourceHtml), siteUrl);
   const excerpt = extractExcerpt(sanitizedSource, 320);
 
@@ -761,9 +785,7 @@ export function renderFeedItemContent(
     parts.push(`<p>${escapeHtml(excerpt)}</p>`);
   }
   if (canonicalUrl) {
-    parts.push(
-      `<p><a href="${escapeHtml(canonicalUrl)}">Read on site &rarr;</a></p>`,
-    );
+    parts.push(`<p><a href="${escapeHtml(canonicalUrl)}">Read on site &rarr;</a></p>`);
   }
 
   const bodyHtml = parts.join('\n');

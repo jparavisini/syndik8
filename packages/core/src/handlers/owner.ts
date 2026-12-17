@@ -1,11 +1,7 @@
 import type { Syndik8Config, Syndik8Env } from '../config.js';
 import { escapeHtml } from '../content/markdown.js';
 import { verifyToken } from '../crypto.js';
-import {
-  getSendById,
-  listActiveSubscribersForSend,
-  updateSendStatus,
-} from '../db/queries.js';
+import { getSendById, listActiveSubscribersForSend, updateSendStatus } from '../db/queries.js';
 import { jsonError, jsonResponse } from '../router.js';
 import type { SendRecord } from '../types.js';
 
@@ -78,11 +74,7 @@ ${bodyHtml}
   });
 }
 
-function tokenErrorResponse(
-  request: Request,
-  config: Syndik8Config,
-  reason: string,
-): Response {
+function tokenErrorResponse(request: Request, config: Syndik8Config, reason: string): Response {
   const status = reason === 'malformed' ? 400 : 403;
   const message =
     reason === 'expired'

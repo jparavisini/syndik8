@@ -88,8 +88,11 @@ function matchSegments(pattern: string[], actual: string[]): RouteParams | null 
   if (pattern.length !== actual.length) return null;
   const params: RouteParams = {};
   for (let i = 0; i < pattern.length; i++) {
-    const p = pattern[i]!;
-    const a = actual[i]!;
+    const p = pattern[i];
+    const a = actual[i];
+    if (p === undefined || a === undefined) {
+      return null;
+    }
     if (p.startsWith(':')) {
       params[p.slice(1)] = decodeURIComponent(a);
     } else if (p !== a) {

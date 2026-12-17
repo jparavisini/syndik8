@@ -8,6 +8,7 @@ import {
 } from '../src/crypto.js';
 import {
   adminUpsertSubscriber,
+  claimPendingDeliveries,
   createSend,
   enqueueDeliveriesForSend,
   findByEmail,
@@ -15,7 +16,6 @@ import {
   getSendById,
   getSendWithStats,
   markDeliverySent,
-  claimPendingDeliveries,
   updateSendStatus,
 } from '../src/db/queries.js';
 import {
@@ -38,7 +38,8 @@ import type {
   ParsedWebhookResult,
   SendResult,
 } from '../src/transports/interface.js';
-import { createTestD1, type TestD1Database } from './helpers/d1.js';
+import { requireDefined } from './helpers/assert.js';
+import { type TestD1Database, createTestD1 } from './helpers/d1.js';
 
 const SIGNING_SECRET = 'test-signing-secret-with-at-least-32-chars!!';
 const ADMIN_API_KEY = 'test-admin-api-key-secret';
@@ -111,7 +112,10 @@ class MockTransport implements EmailTransport {
   }
 }
 
-function makeTurnstileFetch(success: boolean, spy?: { remoteIp?: string; token?: string }): typeof fetch {
+function makeTurnstileFetch(
+  success: boolean,
+  spy?: { remoteIp?: string; token?: string },
+): typeof fetch {
   return async (_url, init) => {
     const params = new URLSearchParams(String(init?.body ?? ''));
     if (spy) {
@@ -204,7 +208,9 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
 
     expect(transport.sent).toHaveLength(1);
     expect(transport.sent[0]?.to).toBe('ada@example.com');
-    expect(transport.sent[0]?.text).toContain('https://joeparavisini.com/newsletter/confirm?token=');
+    expect(transport.sent[0]?.text).toContain(
+      'https://joeparavisini.com/newsletter/confirm?token=',
+    );
 
     // Retry within 60-minute cooldown does NOT send a second email
     const tWithin = new Date('2026-01-01T10:30:00.000Z');
@@ -280,7 +286,12 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
     // Active subscriber is never mutated unauthenticated
     await adminUpsertSubscriber(
       db,
-      { email: 'active@example.com', status: 'active', metadata: { first_name: 'Real' }, tags: ['orig'] },
+      {
+        email: 'active@example.com',
+        status: 'active',
+        metadata: { first_name: 'Real' },
+        tags: ['orig'],
+      },
       t0,
     );
     const activeReq = new Request('https://joeparavisini.com/newsletter/subscribe', {
@@ -292,7 +303,10 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
         tags: ['injected'],
       }),
     });
-    const activeRes = await handleSubscribe(activeReq, noTsConfig, env, { transport, now: () => t0 });
+    const activeRes = await handleSubscribe(activeReq, noTsConfig, env, {
+      transport,
+      now: () => t0,
+    });
     expect(activeRes.status).toBe(200);
     expect(await activeRes.json()).toMatchObject({ ok: true, status: 'already_subscribed' });
     expect(transport.sent).toHaveLength(0);
@@ -307,7 +321,10 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ email: 'bounced@example.com' }),
     });
-    const bouncedRes = await handleSubscribe(bouncedReq, noTsConfig, env, { transport, now: () => t0 });
+    const bouncedRes = await handleSubscribe(bouncedReq, noTsConfig, env, {
+      transport,
+      now: () => t0,
+    });
     expect(bouncedRes.status).toBe(200);
     expect(await bouncedRes.json()).toMatchObject({ ok: true, status: 'pending' });
     expect(transport.sent).toHaveLength(0);
@@ -334,10 +351,15 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
     const expiredReq = new Request(
       `https://joeparavisini.com/newsletter/confirm?token=${encodeURIComponent(confirmToken)}`,
     );
-    const expiredRes = await handleConfirm(expiredReq, makeConfig({ subscribe: { requireTurnstile: false } }), env, {
-      transport,
-      now: () => new Date(t0.getTime() + DEFAULT_TOKEN_TTL_SECONDS * 1000 + 1000),
-    });
+    const expiredRes = await handleConfirm(
+      expiredReq,
+      makeConfig({ subscribe: { requireTurnstile: false } }),
+      env,
+      {
+        transport,
+        now: () => new Date(t0.getTime() + DEFAULT_TOKEN_TTL_SECONDS * 1000 + 1000),
+      },
+    );
     expect(expiredRes.status).toBe(400);
 
     // Valid confirmation -> transitions to active + sends welcome email + 303 redirect
@@ -353,7 +375,7 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
     expect((await findById(db, subscriber.id))?.status).toBe('active');
 
     expect(transport.sent).toHaveLength(1);
-    const welcome = transport.sent[0]!;
+    const welcome = requireDefined(transport.sent[0], 'welcome email');
     expect(welcome.subject).toBe('Welcome, Grace!');
     expect(welcome.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(welcome.headers?.['List-Unsubscribe']).toMatch(
@@ -393,11 +415,7 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
       subscribe: { requireTurnstile: false, confirmationCooldownMinutes: 60 },
     });
 
-    await adminUpsertSubscriber(
-      db,
-      { email: 'return@example.com', status: 'unsubscribed' },
-      t0,
-    );
+    await adminUpsertSubscriber(db, { email: 'return@example.com', status: 'unsubscribed' }, t0);
 
     // Simulate transient provider failure -> 502 and clears confirmation_sent_at so immediate retry works
     transport.nextSendResult = { ok: false, retryable: true, error: 'Resend 503' };
@@ -462,7 +480,11 @@ describe('handlers/public: /subscribe, /confirm, /unsubscribe', () => {
     const unsubUrl = `https://joeparavisini.com/newsletter/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
 
     // 1. GET /unsubscribe must NOT unsubscribe or cancel deliveries!
-    const getRes = await handleUnsubscribeGet(new Request(unsubUrl, { method: 'GET' }), config, env);
+    const getRes = await handleUnsubscribeGet(
+      new Request(unsubUrl, { method: 'GET' }),
+      config,
+      env,
+    );
     expect(getRes.status).toBe(200);
     const html = await getRes.text();
     expect(html).toContain('<form method="POST"');
@@ -557,8 +579,18 @@ describe('handlers/owner: signed approve & cancel links', () => {
       t0,
     );
 
-    const approveToken = await signOwnerActionToken('owner_approve', draftSend.id, SIGNING_SECRET, t0);
-    const cancelToken = await signOwnerActionToken('owner_cancel', scheduledSend.id, SIGNING_SECRET, t0);
+    const approveToken = await signOwnerActionToken(
+      'owner_approve',
+      draftSend.id,
+      SIGNING_SECRET,
+      t0,
+    );
+    const cancelToken = await signOwnerActionToken(
+      'owner_cancel',
+      scheduledSend.id,
+      SIGNING_SECRET,
+      t0,
+    );
 
     // 1. GET /approve is read-only and shows subject + filtered recipient count (1)
     const getApprove = await handleOwnerApproveGet(
@@ -626,7 +658,10 @@ describe('handlers/owner: signed approve & cancel links', () => {
       {
         publishSend: async (id) => {
           publishedId = id;
-          const updated = (await updateSendStatus(db, id, 'sending', { now: t0 }))!;
+          const updated = requireDefined(
+            await updateSendStatus(db, id, 'sending', { now: t0 }),
+            'updated send',
+          );
           const enqueued = await enqueueDeliveriesForSend(db, id, { now: t0 });
           return { send: updated, enqueued };
         },
@@ -823,8 +858,14 @@ describe('handlers/webhooks: Resend & SES suppression, idempotency, and SNS conf
 
     await enqueueDeliveriesForSend(db, send1.id, { now: t0 });
     const claimed = await claimPendingDeliveries(db, 10, { now: t0 });
-    const dHard = claimed.find((c) => c.subscriber.id === sHard.id)!;
-    const dSoft = claimed.find((c) => c.subscriber.id === sSoft.id)!;
+    const dHard = requireDefined(
+      claimed.find((c) => c.subscriber.id === sHard.id),
+      'hard bounce delivery',
+    );
+    const dSoft = requireDefined(
+      claimed.find((c) => c.subscriber.id === sSoft.id),
+      'soft bounce delivery',
+    );
     await markDeliverySent(db, dHard.delivery.id, 'pm_hard', t0);
     await markDeliverySent(db, dSoft.delivery.id, 'pm_soft', t0);
 

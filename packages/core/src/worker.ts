@@ -1,4 +1,4 @@
-import { validateConfig, type Syndik8Config, type Syndik8Env } from './config.js';
+import { type Syndik8Config, type Syndik8Env, validateConfig } from './config.js';
 import { registerAdminRoutes } from './handlers/admin.js';
 import {
   handleOwnerApproveGet,
@@ -16,7 +16,7 @@ import { handleWebhook } from './handlers/webhooks.js';
 import { runCronTick } from './jobs/cron.js';
 import { pollFeeds, seedFeed } from './jobs/poll-feeds.js';
 import { publishSend } from './jobs/publish.js';
-import { jsonError, jsonResponse, Router } from './router.js';
+import { Router, jsonError, jsonResponse } from './router.js';
 import { createTransport } from './transports/factory.js';
 import type { EmailTransport } from './transports/interface.js';
 

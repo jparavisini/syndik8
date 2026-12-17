@@ -53,7 +53,8 @@ import {
   upsertFeedState,
   upsertPending,
 } from '../src/db/queries.js';
-import { createTestD1, type TestD1Database } from './helpers/d1.js';
+import { requireDefined } from './helpers/assert.js';
+import { type TestD1Database, createTestD1 } from './helpers/d1.js';
 
 const SECRET = 'super-secret-signing-key-at-least-32-bytes-long!!';
 const ALT_SECRET = 'a-completely-different-signing-secret-32-bytes!!';
@@ -180,21 +181,23 @@ describe('crypto: HMAC-SHA256 signed tokens', () => {
         JSON.stringify({ a: 'confirm', sub: 'sub-2', iat: 1, exp: 9999999999 }),
       ),
     );
-    expect(await verifyToken(`${ver}.${fakePayload}.${sigB64}`, SECRET, { now: baseTime })).toEqual({
-      ok: false,
-      reason: 'invalid_signature',
-    });
-
-    // Tamper signature byte
-    const sigBytes = base64UrlDecode(sigB64!)!;
-    sigBytes[0] = (sigBytes[0]! ^ 0xff) & 0xff;
-    const tamperedSig = base64UrlEncode(sigBytes);
-    expect(await verifyToken(`${ver}.${payloadB64}.${tamperedSig}`, SECRET, { now: baseTime })).toEqual(
+    expect(await verifyToken(`${ver}.${fakePayload}.${sigB64}`, SECRET, { now: baseTime })).toEqual(
       {
         ok: false,
         reason: 'invalid_signature',
       },
     );
+
+    // Tamper signature byte
+    const sigBytes = requireDefined(base64UrlDecode(requireDefined(sigB64, 'sigB64')), 'sigBytes');
+    sigBytes[0] = (requireDefined(sigBytes[0], 'sigBytes[0]') ^ 0xff) & 0xff;
+    const tamperedSig = base64UrlEncode(sigBytes);
+    expect(
+      await verifyToken(`${ver}.${payloadB64}.${tamperedSig}`, SECRET, { now: baseTime }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid_signature',
+    });
 
     // Wrong secret
     expect(await verifyToken(token, ALT_SECRET, { now: baseTime })).toEqual({
@@ -281,10 +284,9 @@ describe('crypto: verifyTurnstile', () => {
     });
 
     const failFetch: typeof fetch = async () =>
-      new Response(
-        JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }),
-        { status: 200 },
-      );
+      new Response(JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }), {
+        status: 200,
+      });
     expect(await verifyTurnstile('bad', 'sec', undefined, failFetch)).toEqual({
       ok: false,
       errorCodes: ['invalid-input-response'],
@@ -762,8 +764,14 @@ describe('db/queries: feeds, sends, outbox deliveries & webhook events', () => {
     expect(await claimPendingDeliveries(db, 10, { now: tDue })).toHaveLength(0);
 
     // Mark first delivery sent
-    const d1 = claimed.find((c) => c.subscriber.id === s1.id)!;
-    const d2 = claimed.find((c) => c.subscriber.id === s2.id)!;
+    const d1 = requireDefined(
+      claimed.find((c) => c.subscriber.id === s1.id),
+      'delivery d1',
+    );
+    const d2 = requireDefined(
+      claimed.find((c) => c.subscriber.id === s2.id),
+      'delivery d2',
+    );
     expect(await markDeliverySent(db, d1.delivery.id, 'msg_111', tDue)).toBe(true);
     const foundByMsg = await findDeliveryByProviderMessageId(db, 'msg_111');
     expect(foundByMsg?.id).toBe(d1.delivery.id);
@@ -898,10 +906,7 @@ describe('db/queries: feeds, sends, outbox deliveries & webhook events', () => {
     expect(await enqueueDeliveriesForSend(db, send.id, { now: t0 })).toBe(1);
 
     // Simulate out-of-band status change directly in DB without canceling deliveries
-    await db
-      .prepare(`UPDATE subscribers SET status = 'bounced' WHERE id = ?`)
-      .bind(sub.id)
-      .run();
+    await db.prepare(`UPDATE subscribers SET status = 'bounced' WHERE id = ?`).bind(sub.id).run();
 
     const claimed = await claimPendingDeliveries(db, 10, { now: t0 });
     expect(claimed).toHaveLength(0);
@@ -942,7 +947,8 @@ describe('db/queries: feeds, sends, outbox deliveries & webhook events', () => {
     expect(reclaimed[0]?.delivery.attemptCount).toBe(2);
 
     // Exceed maxRetries=2 -> transitions to failed even when retryable: true
-    const exhausted = await markDeliveryRetryOrFailed(db, reclaimed[0]!.delivery.id, '503 down', {
+    const reclaimedFirst = requireDefined(reclaimed[0], 'reclaimed[0]');
+    const exhausted = await markDeliveryRetryOrFailed(db, reclaimedFirst.delivery.id, '503 down', {
       retryable: true,
       maxRetries: 2,
       now: tLater,

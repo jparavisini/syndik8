@@ -1,9 +1,4 @@
-export type SubscriberStatus =
-  | 'pending'
-  | 'active'
-  | 'unsubscribed'
-  | 'bounced'
-  | 'complained';
+export type SubscriberStatus = 'pending' | 'active' | 'unsubscribed' | 'bounced' | 'complained';
 
 export interface Subscriber {
   id: string;
@@ -21,13 +16,7 @@ export interface Subscriber {
   updatedAt: string;
 }
 
-export type SendStatus =
-  | 'draft'
-  | 'scheduled'
-  | 'sending'
-  | 'sent'
-  | 'canceled'
-  | 'failed';
+export type SendStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'canceled' | 'failed';
 
 export type SendSourceType = 'rss' | 'manual';
 export type RenderMode = 'full' | 'excerpt';

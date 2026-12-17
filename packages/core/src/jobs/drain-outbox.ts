@@ -185,9 +185,11 @@ export async function drainOutbox(
     }
 
     for (let i = 0; i < readyToSend.length; i++) {
-      const entry = readyToSend[i]!;
-      const outcome =
-        resultByKey.get(entry.delivery.id) ??
+      const entry = readyToSend[i];
+      if (!entry) {
+        continue;
+      }
+      const outcome = resultByKey.get(entry.delivery.id) ??
         sendResults[i] ?? {
           idempotencyKey: entry.delivery.id,
           ok: false,

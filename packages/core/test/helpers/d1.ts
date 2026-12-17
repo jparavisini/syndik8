@@ -111,9 +111,11 @@ class SqliteD1PreparedStatement {
     const stmt = this.sqlite.prepare(this.sql);
     const rawRows = stmt.all(...this.params) as Array<Record<string, unknown>>;
     const rows = rawRows.map((row) => Object.values(row) as T);
-    if (options?.columnNames && rawRows.length > 0) {
-      const firstRow = rawRows[0]!;
-      return [Object.keys(firstRow) as T, ...rows];
+    if (options?.columnNames) {
+      const firstRow = rawRows[0];
+      if (firstRow !== undefined) {
+        return [Object.keys(firstRow) as T, ...rows];
+      }
     }
     return rows;
   }

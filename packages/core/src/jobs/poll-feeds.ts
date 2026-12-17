@@ -1,10 +1,6 @@
 import type { ChannelAdapter } from '../channels/interface.js';
 import type { FeedConfig, Syndik8Config, Syndik8Env } from '../config.js';
-import {
-  matchesFeedCategoryFilter,
-  parseFeed,
-  type ParsedFeed,
-} from '../content/feed.js';
+import { type ParsedFeed, matchesFeedCategoryFilter, parseFeed } from '../content/feed.js';
 import { renderFeedItemContent, renderOwnerPreviewEmail } from '../content/render.js';
 import { signOwnerActionToken } from '../crypto.js';
 import {
@@ -455,9 +451,7 @@ export async function pollFeeds(
   deps: PollFeedsDeps = {},
 ): Promise<PollFeedResult[]> {
   const feeds = config.feeds ?? [];
-  const targets = deps.feedId
-    ? feeds.filter((f) => f.id === deps.feedId)
-    : feeds;
+  const targets = deps.feedId ? feeds.filter((f) => f.id === deps.feedId) : feeds;
 
   if (deps.feedId && targets.length === 0) {
     throw new Error(`Feed not found: ${deps.feedId}`);

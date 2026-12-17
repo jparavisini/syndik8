@@ -1,5 +1,10 @@
 import type { Syndik8Config, Syndik8Env } from '../config.js';
-import { escapeHtml, markdownToHtml, parseFrontmatter, sanitizeEmailHtml } from '../content/markdown.js';
+import {
+  escapeHtml,
+  markdownToHtml,
+  parseFrontmatter,
+  sanitizeEmailHtml,
+} from '../content/markdown.js';
 import {
   extractExcerpt,
   htmlToPlainText,
@@ -9,6 +14,9 @@ import {
 } from '../content/render.js';
 import { signConfirmToken, signUnsubscribeToken, verifyAdminBearer } from '../crypto.js';
 import {
+  type BulkImportRow,
+  type FeedStateRecord,
+  type SendStats,
   adminUpsertSubscriber,
   bulkImportSubscribers,
   createSend,
@@ -23,11 +31,8 @@ import {
   patchSubscriber,
   retryFailedDeliveriesForSend,
   updateSendStatus,
-  type BulkImportRow,
-  type FeedStateRecord,
-  type SendStats,
 } from '../db/queries.js';
-import { jsonError, jsonResponse, type RouteParams, type Router } from '../router.js';
+import { type RouteParams, type Router, jsonError, jsonResponse } from '../router.js';
 import type { EmailTransport } from '../transports/interface.js';
 import type { RenderMode, SendRecord, SendStatus, Subscriber, SubscriberStatus } from '../types.js';
 
@@ -98,17 +103,19 @@ export type AdminDepsProvider =
   | AdminHandlerDeps
   | ((env: Syndik8Env, request: Request) => AdminHandlerDeps);
 
-function resolveDeps(depsProvider: AdminDepsProvider, env: Syndik8Env, request: Request): AdminHandlerDeps {
+function resolveDeps(
+  depsProvider: AdminDepsProvider,
+  env: Syndik8Env,
+  request: Request,
+): AdminHandlerDeps {
   return typeof depsProvider === 'function' ? depsProvider(env, request) : depsProvider;
 }
 
 export function requireAdminAuth(request: Request, env: Syndik8Env): Response | null {
   if (!verifyAdminBearer(request, env.ADMIN_API_KEY)) {
-    return jsonResponse(
-      { ok: false, error: 'Unauthorized' },
-      401,
-      { 'www-authenticate': 'Bearer' },
-    );
+    return jsonResponse({ ok: false, error: 'Unauthorized' }, 401, {
+      'www-authenticate': 'Bearer',
+    });
   }
   return null;
 }
@@ -226,7 +233,7 @@ function parseMetadataValue(
 function extractFirstHeading(markdown: string): string | undefined {
   for (const line of markdown.split('\n')) {
     const match = /^#\s+(.+?)\s*#*\s*$/.exec(line.trim());
-    if (match && match[1]) {
+    if (match?.[1]) {
       return match[1].trim();
     }
   }
@@ -251,7 +258,7 @@ function parseCsvText(input: string): string[][] {
   let i = 0;
 
   while (i < source.length) {
-    const ch = source[i]!;
+    const ch = source.charAt(i);
 
     if (inQuotes) {
       if (ch === '"') {
@@ -330,14 +337,7 @@ function serializeSubscribersToCsv(subscribers: ReadonlyArray<Subscriber>): stri
   for (const sub of subscribers) {
     const tags = sub.tags.length > 0 ? sub.tags.join(',') : '';
     const metadata = Object.keys(sub.metadata).length > 0 ? JSON.stringify(sub.metadata) : '';
-    const row = [
-      sub.email,
-      sub.status,
-      tags,
-      metadata,
-      sub.source ?? '',
-      sub.createdAt,
-    ];
+    const row = [sub.email, sub.status, tags, metadata, sub.source ?? '', sub.createdAt];
     lines.push(row.map(escapeCsvField).join(','));
   }
   return `${lines.join('\r\n')}\r\n`;
@@ -348,11 +348,12 @@ function parseSubscriberCsvPayload(csvText: string): {
   errors: Array<{ index: number; email: string; error: string; reason: string }>;
 } {
   const grid = parseCsvText(csvText);
-  if (grid.length === 0) {
+  const headerRow = grid[0];
+  if (!headerRow) {
     throw new Error('CSV payload is empty');
   }
 
-  const rawHeaders = grid[0]!.map((h) => h.trim());
+  const rawHeaders = headerRow.map((h) => h.trim());
   const lowerHeaders = rawHeaders.map((h) => h.toLowerCase());
   const emailIdx = lowerHeaders.indexOf('email');
   if (emailIdx === -1) {
@@ -370,9 +371,9 @@ function parseSubscriberCsvPayload(csvText: string): {
 
   const extraColumns: Array<{ index: number; key: string }> = [];
   for (let c = 0; c < lowerHeaders.length; c += 1) {
-    const lower = lowerHeaders[c]!;
-    const raw = rawHeaders[c]!;
-    if (raw && !CSV_RESERVED_COLUMNS.has(lower)) {
+    const lower = lowerHeaders[c];
+    const raw = rawHeaders[c];
+    if (raw && lower !== undefined && !CSV_RESERVED_COLUMNS.has(lower)) {
       extraColumns.push({ index: c, key: raw });
     }
   }
@@ -381,8 +382,8 @@ function parseSubscriberCsvPayload(csvText: string): {
   const errors: Array<{ index: number; email: string; error: string; reason: string }> = [];
 
   for (let r = 1; r < grid.length; r += 1) {
-    const cells = grid[r]!;
-    if (cells.every((cell) => cell.trim() === '')) {
+    const cells = grid[r];
+    if (!cells || cells.every((cell) => cell.trim() === '')) {
       continue;
     }
 
@@ -877,10 +878,7 @@ export async function handleAdminExportSubscribers(
 // Sends Admin Handlers
 // ---------------------------------------------------------------------------
 
-export async function handleAdminListSends(
-  request: Request,
-  env: Syndik8Env,
-): Promise<Response> {
+export async function handleAdminListSends(request: Request, env: Syndik8Env): Promise<Response> {
   const authError = requireAdminAuth(request, env);
   if (authError) return authError;
 
@@ -930,7 +928,10 @@ export async function handleAdminCreateSend(
 
   const modeRaw = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : 'draft';
   if (!VALID_SEND_MODES.has(modeRaw)) {
-    return jsonError(400, `Invalid mode "${String(body.mode)}" (expected "draft", "send", or "schedule")`);
+    return jsonError(
+      400,
+      `Invalid mode "${String(body.mode)}" (expected "draft", "send", or "schedule")`,
+    );
   }
   const mode = modeRaw as 'draft' | 'send' | 'schedule';
 
@@ -949,7 +950,10 @@ export async function handleAdminCreateSend(
   const renderModeRaw =
     typeof body.renderMode === 'string' ? body.renderMode.trim().toLowerCase() : 'full';
   if (!VALID_RENDER_MODES.has(renderModeRaw as RenderMode)) {
-    return jsonError(400, `Invalid renderMode "${String(body.renderMode)}" (expected "full" or "excerpt")`);
+    return jsonError(
+      400,
+      `Invalid renderMode "${String(body.renderMode)}" (expected "full" or "excerpt")`,
+    );
   }
   const renderMode = renderModeRaw as RenderMode;
 
@@ -963,7 +967,8 @@ export async function handleAdminCreateSend(
   if (!explicitTagsRes.ok) return jsonError(400, explicitTagsRes.error);
 
   let subject = typeof body.subject === 'string' ? body.subject.trim() : '';
-  let canonicalUrl = typeof body.canonicalUrl === 'string' ? body.canonicalUrl.trim() || null : null;
+  let canonicalUrl =
+    typeof body.canonicalUrl === 'string' ? body.canonicalUrl.trim() || null : null;
   let targetTags = explicitTagsRes.value;
   let bodyMarkdown: string | null = null;
   let fullHtml: string;
@@ -1013,7 +1018,8 @@ export async function handleAdminCreateSend(
     bodyHtml = parts.join('\n');
   }
 
-  const explicitText = typeof body.text === 'string' && body.text.trim().length > 0 ? body.text : null;
+  const explicitText =
+    typeof body.text === 'string' && body.text.trim().length > 0 ? body.text : null;
   const bodyText = explicitText ?? htmlToPlainText(bodyHtml);
 
   const now = deps.now ? deps.now() : new Date();
@@ -1099,7 +1105,8 @@ export async function handleAdminTestSend(
     return jsonError(400, '"to" must be an email address string');
   }
 
-  const to = (typeof body.to === 'string' && body.to.trim()) || config.publication.ownerEmail.trim();
+  const to =
+    (typeof body.to === 'string' && body.to.trim()) || config.publication.ownerEmail.trim();
   if (!BASIC_EMAIL_RE.test(to)) {
     return jsonError(400, `Invalid recipient email address "${to}"`);
   }
@@ -1180,7 +1187,10 @@ export async function handleAdminApproveSend(
   }
 
   if (existing.status !== 'draft') {
-    return jsonError(409, `Cannot approve send with status "${existing.status}" (expected "draft")`);
+    return jsonError(
+      409,
+      `Cannot approve send with status "${existing.status}" (expected "draft")`,
+    );
   }
 
   const published = await deps.publishSend(existing.id);

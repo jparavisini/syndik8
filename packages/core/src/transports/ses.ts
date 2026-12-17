@@ -275,12 +275,9 @@ export async function signAwsV4Request(params: AwsSigV4SignParams): Promise<AwsS
 
   const credentialScope = `${dateStamp}/${params.region}/${params.service}/aws4_request`;
   const hashedCanonicalRequest = await sha256Hex(canonicalRequest);
-  const stringToSign = [
-    'AWS4-HMAC-SHA256',
-    amzDate,
-    credentialScope,
-    hashedCanonicalRequest,
-  ].join('\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, hashedCanonicalRequest].join(
+    '\n',
+  );
 
   const kDate = await hmacSha256(textEncoder.encode(`AWS4${params.secretAccessKey}`), dateStamp);
   const kRegion = await hmacSha256(kDate, params.region);
@@ -295,7 +292,7 @@ export async function signAwsV4Request(params: AwsSigV4SignParams): Promise<AwsS
   for (const key of sortedKeys) {
     outputHeaders[key] = normalizedHeaders.get(key) ?? '';
   }
-  outputHeaders['authorization'] = authorization;
+  outputHeaders.authorization = authorization;
 
   return {
     headers: outputHeaders,
@@ -371,7 +368,7 @@ function encodeAddressHeader(address: string): string {
 function extractEmailAddress(address: string): string {
   const cleaned = stripCrLf(address);
   const match = /<([^<>]+)>/.exec(cleaned);
-  if (match && match[1]) {
+  if (match?.[1]) {
     return match[1].trim();
   }
   return cleaned;
@@ -506,7 +503,7 @@ function readDerElement(bytes: Uint8Array, offset: number, limit: number): DerEl
 
 export function extractSpkiFromPem(pem: string): Uint8Array {
   const publicKeyMatch = /-----BEGIN PUBLIC KEY-----([\s\S]*?)-----END PUBLIC KEY-----/.exec(pem);
-  if (publicKeyMatch && publicKeyMatch[1]) {
+  if (publicKeyMatch?.[1]) {
     return decodeBase64(publicKeyMatch[1]);
   }
 
@@ -582,7 +579,7 @@ export function buildSnsCanonicalString(message: SnsMessage): string {
 
 function extractRegionFromSnsTopicArn(topicArn: string): string | null {
   const match = /^arn:aws[^:]*:sns:([a-z0-9-]+):[^:]+:[^:]+$/.exec(topicArn);
-  return match && match[1] ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 export function validateSnsCertUrl(certUrl: string, expectedRegion?: string | null): URL {
@@ -604,14 +601,20 @@ export function validateSnsCertUrl(certUrl: string, expectedRegion?: string | nu
   }
 
   const hostRegex = expectedRegion
-    ? new RegExp(`^sns\\.${expectedRegion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.amazonaws\\.com$`)
+    ? new RegExp(
+        `^sns\\.${expectedRegion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.amazonaws\\.com$`,
+      )
     : /^sns\.[a-z0-9-]+\.amazonaws\.com$/;
 
   if (!hostRegex.test(parsed.hostname)) {
     throw new Error(`Untrusted SNS SigningCertURL host: ${parsed.hostname}`);
   }
 
-  if (!parsed.pathname.endsWith('.pem') || parsed.pathname.includes('..') || certUrl.includes('..')) {
+  if (
+    !parsed.pathname.endsWith('.pem') ||
+    parsed.pathname.includes('..') ||
+    certUrl.includes('..')
+  ) {
     throw new Error('SNS SigningCertURL path must end with .pem');
   }
 
@@ -634,7 +637,9 @@ function validateSnsSubscribeUrl(subscribeUrl: string, expectedRegion?: string |
   }
 
   const hostRegex = expectedRegion
-    ? new RegExp(`^sns\\.${expectedRegion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.amazonaws\\.com$`)
+    ? new RegExp(
+        `^sns\\.${expectedRegion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.amazonaws\\.com$`,
+      )
     : /^sns\.[a-z0-9-]+\.amazonaws\.com$/;
 
   if (!hostRegex.test(parsed.hostname)) {
@@ -765,9 +770,10 @@ export class SesTransport implements EmailTransport {
     this.configurationSetName = options.configurationSetName?.trim() || undefined;
     this.sessionToken = options.sessionToken?.trim() || undefined;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    this.endpoint = (
-      options.endpoint ?? `https://email.${this.region}.amazonaws.com`
-    ).replace(/\/+$/, '');
+    this.endpoint = (options.endpoint ?? `https://email.${this.region}.amazonaws.com`).replace(
+      /\/+$/,
+      '',
+    );
 
     const requestedConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
     this.maxConcurrency = Math.max(1, Math.min(requestedConcurrency, HARD_MAX_CONCURRENCY));
@@ -792,11 +798,11 @@ export class SesTransport implements EmailTransport {
     };
 
     if (this.configurationSetName) {
-      payload['ConfigurationSetName'] = this.configurationSetName;
+      payload.ConfigurationSetName = this.configurationSetName;
     }
 
     if (email.tags && Object.keys(email.tags).length > 0) {
-      payload['EmailTags'] = Object.entries(email.tags).map(([Name, Value]) => ({
+      payload.EmailTags = Object.entries(email.tags).map(([Name, Value]) => ({
         Name: sanitizeSesTag(Name),
         Value: sanitizeSesTag(Value),
       }));

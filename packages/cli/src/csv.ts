@@ -63,7 +63,10 @@ export function parseCsv(input: string): string[][] {
   let i = 0;
 
   while (i < source.length) {
-    const ch = source[i]!;
+    const ch = source[i];
+    if (ch === undefined) {
+      break;
+    }
 
     if (inQuotes) {
       if (ch === '"') {
@@ -220,11 +223,10 @@ function parseMetadataCell(raw: string): Record<string, string> {
 
 export function parseSubscriberCsv(csvText: string): ParseSubscriberCsvResult {
   const rows = parseCsv(csvText);
-  if (rows.length === 0) {
+  const headerRow = rows[0];
+  if (headerRow === undefined) {
     throw new Error('CSV file is empty');
   }
-
-  const headerRow = rows[0]!;
   const rawHeaders = headerRow.map((h) => h.trim());
   const normalizedHeaders = rawHeaders.map((h) => h.toLowerCase());
 
@@ -244,9 +246,9 @@ export function parseSubscriberCsv(csvText: string): ParseSubscriberCsvResult {
 
   const extraColumns: Array<{ index: number; key: string }> = [];
   for (let i = 0; i < normalizedHeaders.length; i += 1) {
-    const norm = normalizedHeaders[i]!;
-    const raw = rawHeaders[i]!;
-    if (raw && !RESERVED_COLUMNS.has(norm)) {
+    const norm = normalizedHeaders[i];
+    const raw = rawHeaders[i];
+    if (norm !== undefined && raw && !RESERVED_COLUMNS.has(norm)) {
       extraColumns.push({ index: i, key: raw });
     }
   }
@@ -255,7 +257,10 @@ export function parseSubscriberCsv(csvText: string): ParseSubscriberCsvResult {
   const errors: CsvRowError[] = [];
 
   for (let r = 1; r < rows.length; r += 1) {
-    const cells = rows[r]!;
+    const cells = rows[r];
+    if (cells === undefined) {
+      continue;
+    }
     const lineNumber = r + 1;
 
     // Skip blank lines

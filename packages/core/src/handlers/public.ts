@@ -1,12 +1,7 @@
 import type { Syndik8Config, Syndik8Env } from '../config.js';
 import { escapeHtml } from '../content/markdown.js';
 import { renderConfirmationEmail, renderWelcomeEmail } from '../content/render.js';
-import {
-  signConfirmToken,
-  signUnsubscribeToken,
-  verifyToken,
-  verifyTurnstile,
-} from '../crypto.js';
+import { signConfirmToken, signUnsubscribeToken, verifyToken, verifyTurnstile } from '../crypto.js';
 import {
   cancelPendingDeliveriesForSubscriber,
   confirmSubscriber,
@@ -307,7 +302,7 @@ export async function handleSubscribe(
   if (requireTurnstile) {
     const turnstileToken = (
       parsed.fields['cf-turnstile-response'] ??
-      parsed.fields['turnstileToken'] ??
+      parsed.fields.turnstileToken ??
       ''
     ).trim();
     const secretKey = env.TURNSTILE_SECRET_KEY ?? '';
@@ -319,7 +314,7 @@ export async function handleSubscribe(
   }
 
   // 3. Validate and normalize email
-  const email = normalizeEmail(parsed.fields['email'] ?? '');
+  const email = normalizeEmail(parsed.fields.email ?? '');
   if (!email || email.length > 254 || !EMAIL_PATTERN.test(email) || /[\r\n]/.test(email)) {
     return respondError(config, wantsJson, 400, 'Please enter a valid email address.');
   }
@@ -341,13 +336,12 @@ export async function handleSubscribe(
   }
 
   const tags = normalizeTags(parsed.tags);
-  const rawSource = (parsed.fields['source'] ?? '').trim();
+  const rawSource = (parsed.fields.source ?? '').trim();
   const source = rawSource ? rawSource.slice(0, 100) : null;
 
   // 5. Upsert pending with suppression, active immutability, and cooldown rules
   const now = (deps.now ?? (() => new Date()))();
-  const cooldownMinutes =
-    config.subscribe?.confirmationCooldownMinutes ?? DEFAULT_COOLDOWN_MINUTES;
+  const cooldownMinutes = config.subscribe?.confirmationCooldownMinutes ?? DEFAULT_COOLDOWN_MINUTES;
 
   const upsert = await upsertPending(env.DB, {
     email,
@@ -473,7 +467,7 @@ export async function handleConfirm(
     return htmlPage(
       config.publication.name,
       'Confirmation error',
-      `<h1>Unable to confirm subscription</h1><p>This confirmation link is no longer valid.</p>`,
+      '<h1>Unable to confirm subscription</h1><p>This confirmation link is no longer valid.</p>',
       400,
     );
   }
@@ -544,7 +538,7 @@ export async function handleUnsubscribeGet(
     return htmlPage(
       config.publication.name,
       'Unsubscribe error',
-      `<h1>Invalid unsubscribe link</h1><p>This unsubscribe link is invalid or malformed.</p>`,
+      '<h1>Invalid unsubscribe link</h1><p>This unsubscribe link is invalid or malformed.</p>',
       400,
     );
   }
@@ -603,7 +597,7 @@ export async function handleUnsubscribePost(
     return htmlPage(
       config.publication.name,
       'Unsubscribe error',
-      `<h1>Invalid unsubscribe link</h1><p>This unsubscribe link is invalid or malformed.</p>`,
+      '<h1>Invalid unsubscribe link</h1><p>This unsubscribe link is invalid or malformed.</p>',
       400,
     );
   }

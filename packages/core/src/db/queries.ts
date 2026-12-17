@@ -879,14 +879,14 @@ export async function listSubscribers(
     params.push(filters.status);
   }
 
-  if (filters.tag && filters.tag.trim()) {
+  if (filters.tag?.trim()) {
     conditions.push(
       'EXISTS (SELECT 1 FROM json_each(subscribers.tags_json) WHERE LOWER(json_each.value) = LOWER(?))',
     );
     params.push(filters.tag.trim());
   }
 
-  if (filters.q && filters.q.trim()) {
+  if (filters.q?.trim()) {
     conditions.push("LOWER(email) LIKE ? ESCAPE '\\'");
     params.push(`%${escapeLikePattern(filters.q.trim().toLowerCase())}%`);
   }
@@ -1123,7 +1123,10 @@ export async function bulkImportSubscribers(
   };
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!;
+    const row = rows[i];
+    if (!row) {
+      continue;
+    }
     const email = normalizeEmail(row.email ?? '');
     if (!email || !email.includes('@')) {
       result.skipped++;
@@ -1145,7 +1148,7 @@ export async function bulkImportSubscribers(
     const incomingTags = normalizeTags(row.tags);
     const incomingMeta = normalizeMetadata(row.metadata);
     const source = row.source ?? 'csv-import';
-    const createdAt = row.createdAt && row.createdAt.trim() ? row.createdAt.trim() : nowIso;
+    const createdAt = row.createdAt?.trim() || nowIso;
 
     const existing = await findByEmail(db, email);
 
@@ -1195,9 +1198,7 @@ export async function bulkImportSubscribers(
     const confirmedAt =
       nextStatus === 'active' ? (existing.confirmedAt ?? createdAt) : existing.confirmedAt;
     const unsubscribedAt =
-      nextStatus === 'unsubscribed'
-        ? (existing.unsubscribedAt ?? nowIso)
-        : existing.unsubscribedAt;
+      nextStatus === 'unsubscribed' ? (existing.unsubscribedAt ?? nowIso) : existing.unsubscribedAt;
     const suppressedAt = SUPPRESSED_STATUSES.has(nextStatus)
       ? (existing.suppressedAt ?? nowIso)
       : existing.suppressedAt;
@@ -1249,7 +1250,7 @@ export async function exportSubscribers(
     conditions.push('status = ?');
     params.push(filters.status);
   }
-  if (filters.tag && filters.tag.trim()) {
+  if (filters.tag?.trim()) {
     conditions.push(
       'EXISTS (SELECT 1 FROM json_each(subscribers.tags_json) WHERE LOWER(json_each.value) = LOWER(?))',
     );
@@ -1662,11 +1663,7 @@ export async function listDueScheduledSends(db: D1Database, now?: Date): Promise
   return (res.results ?? []).map(mapSend);
 }
 
-export async function markOwnerNotified(
-  db: D1Database,
-  id: string,
-  now?: Date,
-): Promise<boolean> {
+export async function markOwnerNotified(db: D1Database, id: string, now?: Date): Promise<boolean> {
   const nowIso = toIso(now);
   const res = await db
     .prepare('UPDATE sends SET owner_notified_at = ?, updated_at = ? WHERE id = ?')
@@ -1882,7 +1879,7 @@ export async function markDeliveryRetryOrFailed(
   const attemptCount = Number(row.attempt_count ?? 0);
 
   if (options.retryable && attemptCount < maxRetries) {
-    const delayMs = Math.pow(2, attemptCount) * baseBackoffMinutes * 60_000;
+    const delayMs = 2 ** attemptCount * baseBackoffMinutes * 60_000;
     const nextAttemptAt = new Date(now.getTime() + delayMs).toISOString();
     await db
       .prepare(

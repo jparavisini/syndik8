@@ -228,11 +228,11 @@ function parseWirePayload(raw: unknown): TokenPayload | null {
     return null;
   }
   const obj = raw as Record<string, unknown>;
-  const action = obj['a'];
-  const iat = obj['iat'];
-  const exp = obj['exp'];
-  const sub = obj['sub'];
-  const sid = obj['sid'];
+  const action = obj.a;
+  const iat = obj.iat;
+  const exp = obj.exp;
+  const sub = obj.sub;
+  const sid = obj.sid;
 
   if (typeof iat !== 'number' || !Number.isFinite(iat)) {
     return null;
@@ -394,7 +394,7 @@ export async function verifyTurnstile(
   const form = new URLSearchParams();
   form.set('secret', secretKey);
   form.set('response', token.trim());
-  if (remoteIp && remoteIp.trim()) {
+  if (remoteIp?.trim()) {
     form.set('remoteip', remoteIp.trim());
   }
 
@@ -427,7 +427,7 @@ export async function verifyTurnstile(
   }
 
   const record = data as Record<string, unknown>;
-  const success = record['success'] === true;
+  const success = record.success === true;
   const rawCodes = record['error-codes'];
   const errorCodes = Array.isArray(rawCodes)
     ? rawCodes.filter((code): code is string => typeof code === 'string')
@@ -436,8 +436,8 @@ export async function verifyTurnstile(
   return {
     ok: success,
     errorCodes,
-    hostname: typeof record['hostname'] === 'string' ? record['hostname'] : undefined,
-    action: typeof record['action'] === 'string' ? record['action'] : undefined,
-    cdata: typeof record['cdata'] === 'string' ? record['cdata'] : undefined,
+    hostname: typeof record.hostname === 'string' ? record.hostname : undefined,
+    action: typeof record.action === 'string' ? record.action : undefined,
+    cdata: typeof record.cdata === 'string' ? record.cdata : undefined,
   };
 }

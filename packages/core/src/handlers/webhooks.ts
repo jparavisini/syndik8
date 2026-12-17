@@ -9,7 +9,11 @@ import {
 } from '../db/queries.js';
 import { jsonError, jsonResponse } from '../router.js';
 import { createTransport } from '../transports/factory.js';
-import type { EmailProvider, EmailTransport, ParsedWebhookResult } from '../transports/interface.js';
+import type {
+  EmailProvider,
+  EmailTransport,
+  ParsedWebhookResult,
+} from '../transports/interface.js';
 
 export interface WebhookHandlerDeps {
   transport?: EmailTransport;
@@ -26,10 +30,7 @@ function isSafeSnsSubscribeUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
-  return (
-    url.protocol === 'https:' &&
-    /^sns\.[a-z0-9-]+\.amazonaws\.com$/i.test(url.hostname)
-  );
+  return url.protocol === 'https:' && /^sns\.[a-z0-9-]+\.amazonaws\.com$/i.test(url.hostname);
 }
 
 export async function handleWebhook(
@@ -77,8 +78,7 @@ export async function handleWebhook(
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  const softBounceThreshold =
-    config.transport.softBounceThreshold ?? DEFAULT_SOFT_BOUNCE_THRESHOLD;
+  const softBounceThreshold = config.transport.softBounceThreshold ?? DEFAULT_SOFT_BOUNCE_THRESHOLD;
 
   let processed = 0;
   let duplicates = 0;

@@ -11,13 +11,11 @@ import {
   updateSendStatus,
   upsertFeedState,
 } from '../src/db/queries.js';
-import {
-  registerAdminRoutes,
-  type AdminHandlerDeps,
-} from '../src/handlers/admin.js';
+import { type AdminHandlerDeps, registerAdminRoutes } from '../src/handlers/admin.js';
 import { Router } from '../src/router.js';
 import type { EmailTransport, OutboundEmail, SendResult } from '../src/transports/interface.js';
-import { createTestD1, type TestD1Database } from './helpers/d1.js';
+import { requireDefined } from './helpers/assert.js';
+import { type TestD1Database, createTestD1 } from './helpers/d1.js';
 
 const ADMIN_KEY = 'super-secret-admin-api-key-12345';
 const SIGNING_SECRET = 'signing-secret-must-be-at-least-32-bytes-long!';
@@ -232,7 +230,13 @@ describe('Admin API — Subscribers', () => {
     });
     expect(addRes.status).toBe(201);
     const added = (await addRes.json()) as {
-      subscriber: { id: string; email: string; status: string; tags: string[]; metadata: Record<string, string> };
+      subscriber: {
+        id: string;
+        email: string;
+        status: string;
+        tags: string[];
+        metadata: Record<string, string>;
+      };
       confirmationSent: boolean;
     };
     expect(added.subscriber.email).toBe('ada@example.com');
@@ -259,12 +263,13 @@ describe('Admin API — Subscribers', () => {
     expect(pendingBody.subscriber.status).toBe('pending');
     expect(pendingBody.confirmationSent).toBe(true);
     expect(h.sentEmails).toHaveLength(1);
-    expect(h.sentEmails[0]!.to).toBe('grace@example.com');
+    const confirmEmail = requireDefined(h.sentEmails[0], 'confirmEmail');
+    expect(confirmEmail.to).toBe('grace@example.com');
 
     // Verify signed confirmation token in email link
-    const tokenMatch = /\/confirm\?token=([^"&<\s]+)/.exec(h.sentEmails[0]!.text);
-    expect(tokenMatch?.[1]).toBeTruthy();
-    const verified = await verifyToken(decodeURIComponent(tokenMatch![1]!), SIGNING_SECRET, {
+    const tokenMatch = /\/confirm\?token=([^"&<\s]+)/.exec(confirmEmail.text);
+    const rawConfirmToken = requireDefined(tokenMatch?.[1], 'confirm token match');
+    const verified = await verifyToken(decodeURIComponent(rawConfirmToken), SIGNING_SECRET, {
       expectedAction: 'confirm',
       now: FIXED_NOW,
     });
@@ -274,7 +279,10 @@ describe('Admin API — Subscribers', () => {
     }
 
     // List with filters: status, tag, q, limit, offset
-    const listActive = await h.req('GET', '/api/subscribers?status=active&tag=engineering&q=ada&limit=10&offset=0');
+    const listActive = await h.req(
+      'GET',
+      '/api/subscribers?status=active&tag=engineering&q=ada&limit=10&offset=0',
+    );
     expect(listActive.status).toBe(200);
     const listBody = (await listActive.json()) as {
       subscribers: Array<{ id: string; email: string }>;
@@ -284,7 +292,9 @@ describe('Admin API — Subscribers', () => {
     };
     expect(listBody.total).toBe(1);
     expect(listBody.subscribers).toHaveLength(1);
-    expect(listBody.subscribers[0]!.email).toBe('ada@example.com');
+    expect(requireDefined(listBody.subscribers[0], 'listBody.subscribers[0]').email).toBe(
+      'ada@example.com',
+    );
 
     // Patch subscriber tags, metadata, and status (manual suppress)
     const patchRes = await h.req('PATCH', `/api/subscribers/${added.subscriber.id}`, {
@@ -296,7 +306,12 @@ describe('Admin API — Subscribers', () => {
     });
     expect(patchRes.status).toBe(200);
     const patched = (await patchRes.json()) as {
-      subscriber: { status: string; tags: string[]; metadata: Record<string, string>; suppressedAt: string | null };
+      subscriber: {
+        status: string;
+        tags: string[];
+        metadata: Record<string, string>;
+        suppressedAt: string | null;
+      };
     };
     expect(patched.subscriber.status).toBe('complained');
     expect(patched.subscriber.tags).toEqual(['vip']);
@@ -371,7 +386,7 @@ describe('Admin API — Subscribers', () => {
     expect(importJson.skipped).toBe(1);
     expect(importJson.preservedSuppressed).toBe(1);
     expect(importJson.errors).toHaveLength(1);
-    expect(importJson.errors[0]!.email).toBe('not-an-email');
+    expect(requireDefined(importJson.errors[0], 'importJson.errors[0]').email).toBe('not-an-email');
 
     // Verify bounced subscriber remained bounced
     const bouncedRow = await findByEmail(h.db, 'bounced@example.com');
@@ -473,8 +488,9 @@ describe('Admin API — Sends', () => {
       to: 'joe@joeparavisini.com',
       providerMessageId: 'msg_1',
     });
-    expect(h.sentEmails[0]!.subject).toBe('[Test] Deep Dive on Workers');
-    expect(h.sentEmails[0]!.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    const testEmail = requireDefined(h.sentEmails[0], 'testEmail');
+    expect(testEmail.subject).toBe('[Test] Deep Dive on Workers');
+    expect(testEmail.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
 
     // 3. Approve draft -> calls deps.publishSend and enqueues deliveries
     const approveRes = await h.req('POST', `/api/sends/${draftBody.send.id}/approve`);
@@ -495,8 +511,10 @@ describe('Admin API — Sends', () => {
     // Simulate 1 sent + 1 failed delivery and webhook events to verify counts breakdown
     const claimed = await claimPendingDeliveries(h.db, 10, { now: FIXED_NOW });
     expect(claimed).toHaveLength(2);
-    await markDeliverySent(h.db, claimed[0]!.delivery.id, 're_ok_1', FIXED_NOW);
-    await markDeliveryRetryOrFailed(h.db, claimed[1]!.delivery.id, '422 invalid', {
+    const claimedFirst = requireDefined(claimed[0], 'claimed[0]');
+    const claimedSecond = requireDefined(claimed[1], 'claimed[1]');
+    await markDeliverySent(h.db, claimedFirst.delivery.id, 're_ok_1', FIXED_NOW);
+    await markDeliveryRetryOrFailed(h.db, claimedSecond.delivery.id, '422 invalid', {
       retryable: false,
       now: FIXED_NOW,
     });
@@ -550,7 +568,11 @@ describe('Admin API — Sends', () => {
     // POST /api/sends/:id/retry -> re-queues the failed delivery
     const retryRes = await h.req('POST', `/api/sends/${draftBody.send.id}/retry`);
     expect(retryRes.status).toBe(200);
-    const retryBody = (await retryRes.json()) as { ok: boolean; retried: number; send: { status: string } };
+    const retryBody = (await retryRes.json()) as {
+      ok: boolean;
+      retried: number;
+      send: { status: string };
+    };
     expect(retryBody.ok).toBe(true);
     expect(retryBody.retried).toBe(1);
     expect(retryBody.send.status).toBe('sending');
@@ -576,9 +598,9 @@ describe('Admin API — Sends', () => {
 
     const cancelRes = await h.req('POST', `/api/sends/${sched.send.id}/cancel`);
     expect(cancelRes.status).toBe(200);
-    expect(((await cancelRes.json()) as { ok: boolean; send: { status: string } }).send.status).toBe(
-      'canceled',
-    );
+    expect(
+      ((await cancelRes.json()) as { ok: boolean; send: { status: string } }).send.status,
+    ).toBe('canceled');
 
     // Canceling a sending send -> 409 Conflict
     const cancelSending = await h.req('POST', `/api/sends/${draftBody.send.id}/cancel`);
@@ -603,7 +625,9 @@ describe('Admin API — Sends', () => {
     // GET /api/sends lists all 3 sends with counts
     const listRes = await h.req('GET', '/api/sends');
     expect(listRes.status).toBe(200);
-    const list = (await listRes.json()) as { sends: Array<{ id: string; counts: Record<string, number> }> };
+    const list = (await listRes.json()) as {
+      sends: Array<{ id: string; counts: Record<string, number> }>;
+    };
     expect(list.sends).toHaveLength(3);
     expect(list.sends.every((s) => typeof s.counts.sent === 'number')).toBe(true);
   });
@@ -697,7 +721,10 @@ describe('Admin API — Feeds & basePath support', () => {
       body: { feedId: 'writing' },
     });
     expect(pollOneRes.status).toBe(200);
-    const pollOne = (await pollOneRes.json()) as { ok: boolean; results: Array<{ feedId: string }> };
+    const pollOne = (await pollOneRes.json()) as {
+      ok: boolean;
+      results: Array<{ feedId: string }>;
+    };
     expect(pollOne.results.map((r) => r.feedId)).toEqual(['writing']);
 
     // Poll unknown feed -> 404
@@ -766,14 +793,14 @@ describe('Admin API — Feeds & basePath support', () => {
       body: { to: 'vip@example.com' },
     });
     expect(testVip.status).toBe(200);
-    const lastEmail = h.sentEmails[h.sentEmails.length - 1]!;
+    const lastEmail = requireDefined(h.sentEmails[h.sentEmails.length - 1], 'lastEmail');
     expect(lastEmail.subject).toBe('[Test] Hi Ada');
     expect(lastEmail.html).toContain('Welcome <strong>Ada</strong>!');
     const unsubMatch = /\/unsubscribe\?token=([^"&<\s>]+)/.exec(
       lastEmail.headers?.['List-Unsubscribe'] ?? '',
     );
-    expect(unsubMatch?.[1]).toBeTruthy();
-    const unsubVerified = await verifyToken(decodeURIComponent(unsubMatch![1]!), SIGNING_SECRET, {
+    const rawUnsubToken = requireDefined(unsubMatch?.[1], 'unsubscribe token match');
+    const unsubVerified = await verifyToken(decodeURIComponent(rawUnsubToken), SIGNING_SECRET, {
       expectedAction: 'unsubscribe',
       now: FIXED_NOW,
     });
