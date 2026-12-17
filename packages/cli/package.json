@@ -1,0 +1,23 @@
+{
+  "name": "@syndik8/cli",
+  "version": "0.1.0",
+  "description": "Operator CLI for headless syndik8 Cloudflare Worker deployments",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "syndik8": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1"
+  }
+}
