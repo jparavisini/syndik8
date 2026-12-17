@@ -3,6 +3,8 @@
 .env.local
 .dev.vars
 .wrangler/
-*.log
-node_modules/
+coverage/
 dist/
+node_modules/
+*.log
+*.tgz
