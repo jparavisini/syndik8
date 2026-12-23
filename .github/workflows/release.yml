@@ -49,9 +49,10 @@ jobs:
         run: pnpm build
       - name: Pack tarballs
         run: |
-          mkdir -p release-artifacts
-          pnpm --filter syndik8 pack --pack-destination ../../release-artifacts
-          pnpm --filter @syndik8/cli pack --pack-destination ../../release-artifacts
+          mkdir -p "${GITHUB_WORKSPACE}/release-artifacts"
+          pnpm --filter syndik8 pack --pack-destination "${GITHUB_WORKSPACE}/release-artifacts"
+          pnpm --filter @syndik8/cli pack --pack-destination "${GITHUB_WORKSPACE}/release-artifacts"
+          ls -la "${GITHUB_WORKSPACE}/release-artifacts"
       - name: Upload tarballs
         uses: actions/upload-artifact@v4
         with:
