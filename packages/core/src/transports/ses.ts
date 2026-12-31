@@ -961,12 +961,7 @@ export class SesTransport implements EmailTransport {
       return this.customVerifySnsSignature({ message, canonicalString, certUrl });
     }
 
-    let hashAlgorithm: 'SHA-1' | 'SHA-256';
-    if (message.SignatureVersion === '1') {
-      hashAlgorithm = 'SHA-1';
-    } else if (message.SignatureVersion === '2') {
-      hashAlgorithm = 'SHA-256';
-    } else {
+    if (message.SignatureVersion !== '2') {
       throw new Error(`Unsupported SNS SignatureVersion: ${message.SignatureVersion}`);
     }
 
@@ -974,7 +969,7 @@ export class SesTransport implements EmailTransport {
     const publicKey = await crypto.subtle.importKey(
       'spki',
       spki,
-      { name: 'RSASSA-PKCS1-v1_5', hash: hashAlgorithm },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
       false,
       ['verify'],
     );

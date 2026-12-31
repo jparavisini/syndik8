@@ -785,7 +785,7 @@ describe('SesTransport', () => {
     }
   });
 
-  it('verifyAndParseWebhook verifies real RSA-SHA256 and RSA-SHA1 X.509 PEM signatures, caches certs, and parses all SES events', async () => {
+  it('verifyAndParseWebhook verifies real RSA-SHA256 X.509 PEM signatures, rejects RSA-SHA1 v1, caches certs, and parses all SES events', async () => {
     const topicArn = 'arn:aws:sns:us-east-1:123456789012:syndik8-ses';
     const certUrl = 'https://sns.us-east-1.amazonaws.com/SimpleNotificationService-test123.pem';
 
@@ -860,7 +860,27 @@ describe('SesTransport', () => {
       });
     }
 
-    // 1. SubscriptionConfirmation (RSA-SHA1, SignatureVersion 1)
+    // 1. Reject SignatureVersion 1 (RSA-SHA1, disallowed)
+    const subReqV1 = await signSns(
+      {
+        Type: 'SubscriptionConfirmation',
+        MessageId: 'sns-sub-v1',
+        Token: 'confirm-token-v1',
+        TopicArn: topicArn,
+        Message: 'You have chosen to subscribe to the topic',
+        SubscribeURL:
+          'https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=test&Token=confirm-token-v1',
+        Timestamp: '2026-05-01T10:00:00.000Z',
+        SignatureVersion: '1',
+        SigningCertURL: certUrlSha1,
+      },
+      '1',
+    );
+    await expect(transport.verifyAndParseWebhook(subReqV1)).rejects.toThrow(
+      'Unsupported SNS SignatureVersion: 1',
+    );
+
+    // 1b. SubscriptionConfirmation (RSA-SHA256, SignatureVersion 2)
     const subReq = await signSns(
       {
         Type: 'SubscriptionConfirmation',
@@ -871,10 +891,10 @@ describe('SesTransport', () => {
         SubscribeURL:
           'https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=test&Token=confirm-token-abc',
         Timestamp: '2026-05-01T10:00:00.000Z',
-        SignatureVersion: '1',
-        SigningCertURL: certUrlSha1,
+        SignatureVersion: '2',
+        SigningCertURL: certUrl,
       },
-      '1',
+      '2',
     );
     const subRes = await transport.verifyAndParseWebhook(subReq);
     expect(subRes).toEqual({
@@ -1010,8 +1030,8 @@ describe('SesTransport', () => {
       }
     }
 
-    // Verify cert caching: certUrlSha1 fetched once + certUrl fetched once = 2 total cert fetches across 9 webhook calls!
-    expect(certFetchMock).toHaveBeenCalledTimes(2);
+    // Verify cert caching: only certUrl (v2) fetched once; v1 rejected before fetching certUrlSha1
+    expect(certFetchMock).toHaveBeenCalledTimes(1);
 
     // 3. Multi-recipient bounce emits one normalized event per recipient with unique providerEventId
     const multiBounceReq = await signSns(
@@ -1063,8 +1083,8 @@ describe('SesTransport', () => {
       '2',
     );
     expect(await transport.verifyAndParseWebhook(unsubConfReq)).toEqual({ kind: 'ignore' });
-    // Still only 2 cert fetches!
-    expect(certFetchMock).toHaveBeenCalledTimes(2);
+    // Still only 1 cert fetch!
+    expect(certFetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('verifyAndParseWebhook rejects spoofed TopicArn, untrusted SigningCertURL, tampered signatures, and untrusted SubscribeURL', async () => {
